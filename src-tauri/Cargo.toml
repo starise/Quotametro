@@ -23,7 +23,7 @@ process-wrap = { version = "11", default-features = false, features = ["std", "c
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "rustls"] }
 regex = "1"
 roxmltree = "0.21"
-rusqlite = { version = "0.40", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.43", default-features = false, features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
