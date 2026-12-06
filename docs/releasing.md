@@ -102,8 +102,8 @@ The workflow then:
    credentials are consistent; and that `pnpm verify` passes.
 2. **Creates a draft release** titled `Quotametro <version>`, with GitHub-generated notes below a
    fixed introduction. The notes list the pull requests merged since the previous release by
-   title. There is no `CHANGELOG.md`: once the release is published, edit its text on GitHub to
-   add the highlights. If a draft for the tag already exists, it reuses it; if a published release
+   title. The release text on GitHub is the changelog: add the highlights there once the release
+   is published. If a draft for the tag already exists, it reuses it; if a published release
    exists, it stops.
 3. **Builds and smoke-tests** each package and uploads it with its updater signature to the draft:
 
