@@ -364,8 +364,8 @@
   }
 
   .api-key-input input:focus {
-    border-color: var(--meter-fill);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--meter-fill) 20%, transparent);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
   }
 
   .api-key-input .field-icon {
@@ -402,7 +402,7 @@
     min-width: 56px;
     padding-inline: 12px;
     color: white;
-    background: var(--meter-fill);
+    background: var(--accent);
     font-weight: 600;
   }
 

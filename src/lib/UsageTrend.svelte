@@ -175,7 +175,7 @@
       min-height: 2px;
       flex: 1;
       border-radius: 1px;
-      background: var(--meter-fill);
+      background: var(--accent);
       transition:
         height var(--motion-switch),
         opacity var(--motion-switch),
@@ -246,7 +246,7 @@
       min-height: 2px;
       flex: 1;
       border-radius: 1px;
-      background: var(--meter-fill);
+      background: var(--accent);
       transition: opacity 120ms ease;
     }
 

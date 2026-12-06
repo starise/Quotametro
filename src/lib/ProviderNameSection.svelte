@@ -78,7 +78,7 @@
   }
 
   .provider-name-card:focus-within {
-    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--meter-fill) 65%, transparent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 65%, transparent);
   }
 
   input {

@@ -75,7 +75,7 @@
     const remaining =
       Math.min(...metric.expiriesAt.map((value) => new Date(value).getTime())) - now;
     if (remaining <= 48 * 60 * 60 * 1000) return 'critical';
-    if (remaining <= 7 * 24 * 60 * 60 * 1000) return 'warning';
+    if (remaining <= 7 * 24 * 60 * 60 * 1000) return 'caution';
     return 'normal';
   });
 
@@ -247,11 +247,11 @@
       width: 6px;
       height: 6px;
       border-radius: 50%;
-      background: var(--meter-fill);
+      background: var(--meter-healthy);
     }
 
-    .expiry-dot--warning {
-      background: var(--meter-warning);
+    .expiry-dot--caution {
+      background: var(--meter-caution);
     }
 
     .expiry-dot--critical {

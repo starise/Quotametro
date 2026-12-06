@@ -93,12 +93,12 @@
       ? roundedUsed >= 90
         ? 'critical'
         : roundedUsed >= 80
-          ? 'warning'
+          ? 'caution'
           : 'normal'
       : pace.severity === 'healthy'
         ? 'normal'
         : pace.severity === 'close'
-          ? 'warning'
+          ? 'caution'
           : 'critical',
   );
   const showPace = $derived(
@@ -253,7 +253,7 @@
       inset: 0 auto 0 0;
       width: 0;
       border-radius: inherit;
-      background: var(--meter-fill);
+      background: var(--meter-healthy);
       transition:
         width var(--motion-switch),
         background-color var(--motion-switch);
@@ -263,8 +263,8 @@
       width: max(5px, var(--fill-percent));
     }
 
-    .meter--warning .meter__fill {
-      background: var(--meter-warning);
+    .meter--caution .meter__fill {
+      background: var(--meter-caution);
     }
 
     .meter--critical .meter__fill {

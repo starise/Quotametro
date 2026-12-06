@@ -770,7 +770,7 @@
 <style>
   .provider-section:focus-visible {
     border-radius: 9px;
-    outline: 2px solid var(--meter-fill);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
@@ -958,7 +958,7 @@
       width: 22px;
       height: 22px;
       grid-row: 1 / span 2;
-      color: var(--meter-fill);
+      color: var(--accent-text);
       place-items: center;
     }
 
@@ -1000,7 +1000,7 @@
 
     .update-actions .update-primary-action {
       color: white;
-      background: var(--meter-fill);
+      background: var(--accent);
       font-weight: 600;
     }
 
@@ -1085,7 +1085,7 @@
       min-width: 8%;
       height: 100%;
       border-radius: inherit;
-      background: var(--meter-fill);
+      background: var(--accent);
       transition: width 160ms ease;
     }
 

@@ -53,13 +53,13 @@
     }
 
     .status-badge--positive {
-      color: var(--meter-fill);
-      background: color-mix(in srgb, var(--meter-fill) 12%, transparent);
+      color: var(--accent-text);
+      background: color-mix(in srgb, var(--meter-healthy) 12%, transparent);
     }
 
     .status-badge--warning {
-      color: var(--meter-warning);
-      background: color-mix(in srgb, var(--meter-warning) 12%, transparent);
+      color: var(--meter-caution);
+      background: color-mix(in srgb, var(--meter-caution) 12%, transparent);
     }
 
     .status-badge--danger {

@@ -333,7 +333,7 @@
     }
 
     .icon-button:focus-visible {
-      outline: 2px solid var(--meter-fill);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
@@ -378,7 +378,7 @@
 
     .select-menu--title .select-menu__trigger:hover,
     .select-menu--title .select-menu__trigger[aria-expanded='true'] {
-      color: var(--meter-fill);
+      color: var(--accent-text);
       background: transparent;
     }
 

@@ -1260,7 +1260,7 @@
     }
 
     .floating-chrome__close:focus-visible {
-      outline: 2px solid color-mix(in srgb, var(--meter-fill) 55%, transparent);
+      outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
       outline-offset: -1px;
     }
 
@@ -1288,7 +1288,7 @@
     }
 
     .panel-resize-dragger:focus-visible {
-      outline: 2px solid var(--meter-fill);
+      outline: 2px solid var(--accent);
       outline-offset: -2px;
     }
 
@@ -1430,7 +1430,7 @@
 
     .screen-header .text-button {
       justify-self: end;
-      color: var(--meter-fill);
+      color: var(--accent-text);
       font-size: 10px;
     }
 
@@ -1528,7 +1528,7 @@
     }
 
     .window-mode-toggle--active {
-      color: var(--meter-fill);
+      color: var(--accent-text);
     }
 
     .window-mode-toggle:active {
@@ -1536,7 +1536,7 @@
     }
 
     .window-mode-toggle:focus-visible {
-      outline: 2px solid color-mix(in srgb, var(--meter-fill) 55%, transparent);
+      outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
       outline-offset: 1px;
     }
 
@@ -1813,7 +1813,7 @@
     }
 
     .about-card__close:focus-visible {
-      outline: 2px solid color-mix(in srgb, var(--meter-fill) 55%, transparent);
+      outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
       outline-offset: 1px;
     }
 

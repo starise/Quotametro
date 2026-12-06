@@ -140,8 +140,8 @@
   }
 
   input:focus {
-    border-color: var(--meter-fill);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--meter-fill) 20%, transparent);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 20%, transparent);
   }
 
   p {
@@ -181,19 +181,19 @@
   }
 
   .rename-sheet__actions button:focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--meter-fill) 65%, transparent);
+    outline: 2px solid color-mix(in srgb, var(--accent) 65%, transparent);
     outline-offset: 2px;
   }
 
   .rename-sheet__actions .rename-sheet__confirm {
-    border-color: color-mix(in srgb, var(--meter-fill) 80%, #000);
+    border-color: color-mix(in srgb, var(--accent) 80%, #000);
     color: #fff;
-    background: var(--meter-fill);
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--meter-fill) 34%, transparent);
+    background: var(--accent);
+    box-shadow: 0 1px 3px color-mix(in srgb, var(--accent) 34%, transparent);
   }
 
   .rename-sheet__actions .rename-sheet__confirm:hover {
-    background: color-mix(in srgb, var(--meter-fill) 88%, #000);
+    background: color-mix(in srgb, var(--accent) 88%, #000);
   }
 
   @keyframes rename-backdrop-in {

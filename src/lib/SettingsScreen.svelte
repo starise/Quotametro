@@ -506,7 +506,7 @@
     input[type='checkbox'] {
       width: 15px;
       height: 15px;
-      accent-color: var(--meter-fill);
+      accent-color: var(--accent);
     }
 
     .settings-reset-button {
@@ -534,7 +534,7 @@
     }
 
     .shortcut-field button.recording {
-      border-color: var(--meter-fill);
+      border-color: var(--accent);
       color: var(--text);
     }
 
@@ -635,7 +635,7 @@
     }
 
     input[type='checkbox']:focus-visible {
-      outline: 2px solid var(--meter-fill);
+      outline: 2px solid var(--accent);
       outline-offset: 2px;
     }
 
@@ -652,7 +652,7 @@
     }
 
     input[type='checkbox']:checked {
-      background: var(--meter-fill);
+      background: var(--accent);
     }
 
     input[type='checkbox']:checked::after {
