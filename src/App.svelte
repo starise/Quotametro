@@ -40,11 +40,11 @@
   import { createListenerRegistry } from './lib/listenerRegistry';
   import { emptyProviderCatalog, ProviderCatalogIndex } from './lib/metrics';
   import { springMotion } from './lib/motion';
-  import OpenQuotaMark from './lib/OpenQuotaMark.svelte';
   import { horizontalPageTransition, shouldSlideBetweenScreens } from './lib/pageTransition';
   import { PANEL_MIN_HEIGHT, panelMaximumHeight } from './lib/panelSizing';
   import { desktopPlatform, shortcutLabels } from './lib/platform';
   import { withProviderName } from './lib/providerNames';
+  import QuotametroMark from './lib/QuotametroMark.svelte';
   import RenameProviderSheet from './lib/RenameProviderSheet.svelte';
   import SettingsScreen from './lib/SettingsScreen.svelte';
   import { SettingsController } from './lib/settingsController.svelte';
@@ -851,7 +851,7 @@
     <!-- biome-ignore lint/a11y/useSemanticElements: Names the window controls as a group without form semantics. -->
     <div class="floating-chrome" role="group" aria-label="OpenQuota window controls">
       <div class="floating-chrome__drag">
-        <OpenQuotaMark size={14} />
+        <QuotametroMark size={14} />
         <span>OpenQuota</span>
       </div>
       <button
@@ -1150,7 +1150,7 @@
           >
             <Icon name="close" size={11} strokeWidth={2.3} />
           </button>
-          <OpenQuotaMark size={44} />
+          <QuotametroMark size={44} />
           <h1>OpenQuota</h1>
           <p>Version {appVersion}</p>
           <small>Private, local usage monitoring for your AI coding tools.</small>

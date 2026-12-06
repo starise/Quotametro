@@ -1,7 +1,8 @@
 // Generates the Quotametro mark and tray SVGs from shared parameters.
 // Node port of assets/brand/reference/quotametro-build-icons.py: the geometry,
 // number formatting and document layout match the reference path for path.
-// Usage: pnpm icons [OUTPUT_DIR]  (default: assets/brand)
+// Usage: node scripts/build-icons.js [OUTPUT_DIR]  (default: assets/brand)
+// pnpm icons runs this with the default directory, then derives the bundle icons.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
