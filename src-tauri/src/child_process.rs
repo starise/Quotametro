@@ -123,7 +123,7 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn background_console_process_has_no_console_window() {
-        const PROBE: &str = "OPENQUOTA_TEST_CONSOLE_PROBE";
+        const PROBE: &str = "QUOTAMETRO_TEST_CONSOLE_PROBE";
         if env::var_os(PROBE).is_some() {
             // GetConsoleWindow takes no arguments and returns null without an attached console.
             let window = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
@@ -151,7 +151,7 @@ mod tests {
 
     #[test]
     fn background_command_deadline_terminates_a_slow_process() {
-        const READY: &str = "OPENQUOTA_TEST_SLOW_PROCESS_READY";
+        const READY: &str = "QUOTAMETRO_TEST_SLOW_PROCESS_READY";
         if let Some(path) = env::var_os(READY) {
             fs::write(path, []).unwrap();
             thread::sleep(Duration::from_secs(6));
@@ -181,8 +181,8 @@ mod tests {
 
     #[test]
     fn deadline_includes_output_held_open_by_a_descendant() {
-        const ROLE: &str = "OPENQUOTA_TEST_PROCESS_ROLE";
-        const READY: &str = "OPENQUOTA_TEST_PROCESS_READY";
+        const ROLE: &str = "QUOTAMETRO_TEST_PROCESS_ROLE";
+        const READY: &str = "QUOTAMETRO_TEST_PROCESS_READY";
         let mut command = background_command(env::current_exe().unwrap());
         command.args([
             "--exact",

@@ -82,7 +82,7 @@ fn install_tray(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         .default_window_icon()
         .ok_or_else(|| std::io::Error::other("OpenQuota application icon is unavailable"))?
         .clone();
-    let tray = TrayIconBuilder::with_id("openquota-tray")
+    let tray = TrayIconBuilder::with_id("quotametro-tray")
         .icon(icon)
         .menu(&menu);
     #[cfg(not(target_os = "linux"))]
@@ -145,7 +145,7 @@ fn apply_linux_tray_fallback(app: &AppHandle) {
         "lifecycle",
         "system tray became unavailable; using standalone window"
     );
-    let _ = app.remove_tray_by_id("openquota-tray");
+    let _ = app.remove_tray_by_id("quotametro-tray");
     app.state::<PopupDismissGuard>().cancel_pending();
 
     if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
@@ -174,7 +174,7 @@ fn spawn_status_notifier_monitor(app: AppHandle) {
     }
     let monitor_app = app.clone();
     if std::thread::Builder::new()
-        .name("openquota-tray-monitor".to_owned())
+        .name("quotametro-tray-monitor".to_owned())
         .spawn(move || {
             if let Err(error) = desktop_integration::wait_for_status_notifier_loss() {
                 app_warn!("lifecycle", "system tray monitor stopped: {error}");
@@ -358,7 +358,7 @@ pub fn run() {
             app.manage(desktop_integration.clone());
 
             let app_data_dir = app.path().app_data_dir()?;
-            let database_path = app_data_dir.join("openquota.db");
+            let database_path = app_data_dir.join("quotametro.db");
             let storage = Arc::new(Storage::open(&database_path)?);
             provider_environment::initialize(storage.load_provider_environment()?);
             provider_environment::refresh_for_next_launch(storage.clone());
@@ -398,7 +398,7 @@ pub fn run() {
             logging::set_level(settings.get().log_level);
             app_info!(
                 "config",
-                "OpenQuota v{} starting (level={}, log=OpenQuota.log)",
+                "Quotametro v{} starting (level={}, log=quotametro.log)",
                 app.package_info().version,
                 logging::current_level().log_label()
             );
@@ -433,7 +433,7 @@ pub fn run() {
                             "system tray integration failed; using standalone window: {error}"
                         );
                         desktop_integration.disable_tray();
-                        let _ = app.remove_tray_by_id("openquota-tray");
+                        let _ = app.remove_tray_by_id("quotametro-tray");
                         false
                     }
                 }
@@ -477,7 +477,7 @@ pub fn run() {
                 credential_detection_plan,
             );
             refresh_loop::spawn(app.handle().clone(), service, settings, notifications);
-            app_info!("lifecycle", "OpenQuota startup completed");
+            app_info!("lifecycle", "Quotametro startup completed");
 
             Ok(())
         })

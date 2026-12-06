@@ -18,12 +18,12 @@ test('resizes the panel from the keyboard and returns to automatic height', asyn
   await page.keyboard.press('ArrowDown');
   await expect(grip).toHaveAttribute('aria-valuetext', '424 pixels');
   await expect
-    .poll(() => page.evaluate(() => window.__OPENQUOTA_E2E__?.panelHeightMode))
+    .poll(() => page.evaluate(() => window.__QUOTAMETRO_E2E__?.panelHeightMode))
     .toBe('manual');
   await expect
     .poll(() =>
       page.evaluate(() =>
-        window.__OPENQUOTA_E2E__?.calls.filter(
+        window.__QUOTAMETRO_E2E__?.calls.filter(
           ({ command }) => command === 'set_panel_height_manual',
         ),
       ),
@@ -32,13 +32,13 @@ test('resizes the panel from the keyboard and returns to automatic height', asyn
 
   await page.keyboard.press('Enter');
   await expect
-    .poll(() => page.evaluate(() => window.__OPENQUOTA_E2E__?.panelHeightMode))
+    .poll(() => page.evaluate(() => window.__QUOTAMETRO_E2E__?.panelHeightMode))
     .toBe('automatic');
   await expect(grip).toBeFocused();
   await expect
     .poll(() =>
       page.evaluate(() =>
-        window.__OPENQUOTA_E2E__?.calls.some(
+        window.__QUOTAMETRO_E2E__?.calls.some(
           ({ command }) => command === 'set_panel_height_automatic',
         ),
       ),

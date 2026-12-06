@@ -6,13 +6,13 @@ import {
 
 describe('release updater metadata', () => {
   const artifactNames = [
-    'OpenQuota_0.2.0_x64-setup.exe',
-    'OpenQuota_0.2.0_arm64-setup.exe',
-    'OpenQuota_0.2.0_amd64.AppImage',
-    'OpenQuota_0.2.0_arm64.AppImage',
-    'OpenQuota_0.2.0_amd64.deb',
-    'OpenQuota_0.2.0_arm64.deb',
-    'OpenQuota_0.2.0_universal.app.tar.gz',
+    'Quotametro_0.2.0_x64-setup.exe',
+    'Quotametro_0.2.0_arm64-setup.exe',
+    'Quotametro_0.2.0_amd64.AppImage',
+    'Quotametro_0.2.0_arm64.AppImage',
+    'Quotametro_0.2.0_amd64.deb',
+    'Quotametro_0.2.0_arm64.deb',
+    'Quotametro_0.2.0_universal.app.tar.gz',
   ];
   const release = {
     body: 'Release notes',
@@ -22,7 +22,7 @@ describe('release updater metadata', () => {
         { id: index * 2 + 1, name },
         { id: index * 2 + 2, name: `${name}.sig` },
       ]),
-      { id: 99, name: 'OpenQuota_0.2.0_universal.dmg' },
+      { id: 99, name: 'Quotametro_0.2.0_universal.dmg' },
     ],
   };
   const signatures = Object.fromEntries(
@@ -33,13 +33,13 @@ describe('release updater metadata', () => {
     const update = createUpdaterMetadata(
       release,
       signatures,
-      'starise/OpenQuota',
+      'starise/Quotametro',
       'v0.2.0',
       '0.2.0',
     );
 
     expect(update.platforms['windows-x86_64'].url).toBe(
-      'https://github.com/starise/OpenQuota/releases/download/v0.2.0/OpenQuota_0.2.0_x64-setup.exe',
+      'https://github.com/starise/Quotametro/releases/download/v0.2.0/Quotametro_0.2.0_x64-setup.exe',
     );
     expect(update.platforms['windows-aarch64'].url).toContain('_arm64-setup.exe');
     expect(update.platforms['linux-aarch64'].url).toContain('_arm64.AppImage');
@@ -63,11 +63,11 @@ describe('release updater metadata', () => {
         {
           ...release,
           assets: release.assets.filter(
-            (asset) => !asset.name.startsWith('OpenQuota_0.2.0_arm64-setup.exe'),
+            (asset) => !asset.name.startsWith('Quotametro_0.2.0_arm64-setup.exe'),
           ),
         },
         signatures,
-        'starise/OpenQuota',
+        'starise/Quotametro',
         'v0.2.0',
         '0.2.0',
       ),
@@ -78,7 +78,7 @@ describe('release updater metadata', () => {
     const complete = createUpdaterMetadata(
       release,
       signatures,
-      'starise/OpenQuota',
+      'starise/Quotametro',
       'v0.2.0',
       '0.2.0',
     );
@@ -96,7 +96,7 @@ describe('release updater metadata', () => {
       'darwin-universal-app',
     ]);
     expect(macos.platforms['darwin-universal'].url).toBe(
-      'https://github.com/starise/OpenQuota/releases/download/v0.2.0/OpenQuota_0.2.0_universal.app.tar.gz',
+      'https://github.com/starise/Quotametro/releases/download/v0.2.0/Quotametro_0.2.0_universal.app.tar.gz',
     );
   });
 
@@ -108,7 +108,7 @@ describe('release updater metadata', () => {
     const update = createUpdaterMetadata(
       releaseWithoutMacos,
       signatures,
-      'starise/OpenQuota',
+      'starise/Quotametro',
       'v0.2.0',
       '0.2.0',
       { includeMacos: false },
@@ -139,7 +139,7 @@ describe('release updater metadata', () => {
       createUpdaterMetadata(
         releaseWithMacDmgOnly,
         signatures,
-        'starise/OpenQuota',
+        'starise/Quotametro',
         'v0.2.0',
         '0.2.0',
         { includeMacos: false },
@@ -159,7 +159,7 @@ describe('release updater metadata', () => {
       createUpdaterMetadata(
         releaseWithMacSignatureOnly,
         signatures,
-        'starise/OpenQuota',
+        'starise/Quotametro',
         'v0.2.0',
         '0.2.0',
         { includeMacos: false },
@@ -171,24 +171,24 @@ describe('release updater metadata', () => {
     {
       label: 'the archive signature',
       assets: release.assets.filter(
-        (asset) => asset.name !== 'OpenQuota_0.2.0_universal.app.tar.gz.sig',
+        (asset) => asset.name !== 'Quotametro_0.2.0_universal.app.tar.gz.sig',
       ),
       signatures,
-      error: 'Missing updater signature asset: OpenQuota_0.2.0_universal.app.tar.gz.sig',
+      error: 'Missing updater signature asset: Quotametro_0.2.0_universal.app.tar.gz.sig',
     },
     {
       label: 'the downloaded archive signature',
       assets: release.assets,
       signatures: Object.fromEntries(
         Object.entries(signatures).filter(
-          ([name]) => name !== 'OpenQuota_0.2.0_universal.app.tar.gz.sig',
+          ([name]) => name !== 'Quotametro_0.2.0_universal.app.tar.gz.sig',
         ),
       ),
-      error: 'Missing downloaded updater signature: OpenQuota_0.2.0_universal.app.tar.gz.sig',
+      error: 'Missing downloaded updater signature: Quotametro_0.2.0_universal.app.tar.gz.sig',
     },
     {
       label: 'the DMG',
-      assets: release.assets.filter((asset) => asset.name !== 'OpenQuota_0.2.0_universal.dmg'),
+      assets: release.assets.filter((asset) => asset.name !== 'Quotametro_0.2.0_universal.dmg'),
       signatures,
       error: 'Expected one macOS Universal DMG, found 0',
     },
@@ -199,7 +199,7 @@ describe('release updater metadata', () => {
         createUpdaterMetadata(
           { ...release, assets },
           availableSignatures,
-          'starise/OpenQuota',
+          'starise/Quotametro',
           'v0.2.0',
           '0.2.0',
         ),

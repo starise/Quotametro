@@ -101,7 +101,8 @@ describe('OpenQuota dashboard', () => {
       if (command === 'set_panel_height_manual') return Promise.resolve();
       if (command === 'begin_panel_resize') return Promise.resolve('bottom');
       if (command === 'lock_panel_resize_axis') return Promise.resolve();
-      if (command === 'get_log_path') return Promise.resolve('C:\\OpenQuota\\logs\\OpenQuota.log');
+      if (command === 'get_log_path')
+        return Promise.resolve('C:\\Quotametro\\logs\\quotametro.log');
       if (command === 'open_log_folder') return Promise.resolve();
       if (command === 'dismiss_main_window') return Promise.resolve();
       if (command === 'check_for_updates')
@@ -801,7 +802,7 @@ describe('OpenQuota dashboard', () => {
 
     await fireEvent.click(screen.getByRole('button', { name: 'Copy Log Path' }));
     await waitFor(() =>
-      expect(writeText).toHaveBeenCalledWith('C:\\OpenQuota\\logs\\OpenQuota.log'),
+      expect(writeText).toHaveBeenCalledWith('C:\\Quotametro\\logs\\quotametro.log'),
     );
     expect(mocks.invoke).toHaveBeenCalledWith('get_log_path');
     expect(screen.getByRole('status')).toHaveTextContent('Log path copied');

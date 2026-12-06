@@ -14,7 +14,7 @@ use crate::{
     service::UsageViewState,
 };
 
-const TRAY_ID: &str = "openquota-tray";
+const TRAY_ID: &str = "quotametro-tray";
 
 #[derive(Debug, Clone, PartialEq)]
 struct TrayMetric {

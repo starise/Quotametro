@@ -49,19 +49,19 @@ jobs:
         run: |
           set -euo pipefail
           original_keychain="$(security default-keychain -d user | tr -d '"')"
-          test_keychain="${RUNNER_TEMP}/openquota-credential-test.keychain-db"
+          test_keychain="${RUNNER_TEMP}/quotametro-credential-test.keychain-db"
           cleanup() {
             security default-keychain -d user -s "${original_keychain}" || true
             security list-keychains -d user -s "${original_keychain}" || true
             security delete-keychain "${test_keychain}" || true
           }
           trap cleanup EXIT
-          security create-keychain -p openquota-test "${test_keychain}"
+          security create-keychain -p quotametro-test "${test_keychain}"
           security set-keychain-settings -lut 21600 "${test_keychain}"
-          security unlock-keychain -p openquota-test "${test_keychain}"
+          security unlock-keychain -p quotametro-test "${test_keychain}"
           security list-keychains -d user -s "${test_keychain}" "${original_keychain}"
           security default-keychain -d user -s "${test_keychain}"
-          export OPENQUOTA_TEST_CREDENTIAL_STORE=1
+          export QUOTAMETRO_TEST_CREDENTIAL_STORE=1
           cargo test --locked --manifest-path src-tauri/Cargo.toml \
             providers::credential_store::tests::system_credential_store_round_trip_when_requested \
             -- --exact --nocapture

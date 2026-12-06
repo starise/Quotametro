@@ -15,7 +15,7 @@ interface E2eHarness {
 
 declare global {
   interface Window {
-    __OPENQUOTA_E2E__?: E2eHarness;
+    __QUOTAMETRO_E2E__?: E2eHarness;
   }
 }
 
@@ -36,7 +36,7 @@ export const test = base.extend({
     } finally {
       let ipcErrors: string[] = [];
       try {
-        ipcErrors = await page.evaluate(() => window.__OPENQUOTA_E2E__?.errors ?? []);
+        ipcErrors = await page.evaluate(() => window.__QUOTAMETRO_E2E__?.errors ?? []);
       } catch (error) {
         ipcErrors.push(`Could not read browser fixture errors: ${String(error)}`);
       }

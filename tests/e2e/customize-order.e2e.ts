@@ -27,7 +27,7 @@ test('reorders providers in Customize with a mouse drag', async ({ page }) => {
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const saves = window.__OPENQUOTA_E2E__?.calls.filter(
+        const saves = window.__QUOTAMETRO_E2E__?.calls.filter(
           ({ command }) => command === 'save_app_settings',
         );
         const settings = saves?.at(-1)?.args.settings as

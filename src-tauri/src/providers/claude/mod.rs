@@ -1005,7 +1005,7 @@ mod tests {
     #[test]
     fn account_change_clears_live_usage_and_rate_limit_cache() {
         let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap());
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         let pricing = Arc::new(
             PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
         );
@@ -1108,7 +1108,7 @@ mod tests {
             authorization
         });
 
-        let storage = Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap());
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         let pricing = Arc::new(
             PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
         );
@@ -1216,7 +1216,7 @@ mod tests {
                 include_standard_logs: false,
                 include_pi: false,
             },
-            Arc::new(Storage::open(&directory.join("openquota.db")).unwrap()),
+            Arc::new(Storage::open(&directory.join("quotametro.db")).unwrap()),
             Arc::new(
                 PricingStore::new_without_refresh_for_test(directory.join("pricing")).unwrap(),
             ),

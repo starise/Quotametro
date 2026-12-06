@@ -415,7 +415,7 @@ mod account_tests {
         let resets = serve_once(200, &[], "{}");
         let provider = CodexProvider {
             account_identity: None,
-            storage: Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap()),
+            storage: Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap()),
             pricing: Arc::new(
                 PricingStore::new_without_refresh_for_test(directory.path().join("pricing"))
                     .unwrap(),
@@ -479,7 +479,7 @@ mod account_tests {
         let resets = serve_once(200, &[], "{}");
         let provider = CodexProvider {
             account_identity: None,
-            storage: Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap()),
+            storage: Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap()),
             pricing: Arc::new(
                 PricingStore::new_without_refresh_for_test(directory.path().join("pricing"))
                     .unwrap(),
@@ -520,7 +520,7 @@ mod account_tests {
     #[test]
     fn cache_identity_tracks_the_launch_resolved_account() {
         let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap());
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         let pricing = Arc::new(
             PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
         );

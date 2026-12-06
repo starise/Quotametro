@@ -95,7 +95,7 @@ Object.defineProperty(window, 'innerHeight', {
   configurable: true,
   get: () => panelHeight,
 });
-window.__OPENQUOTA_E2E__ = {
+window.__QUOTAMETRO_E2E__ = {
   calls,
   errors,
   get panelHeight() {
@@ -173,7 +173,7 @@ mockIPC(
             version: null,
             body: null,
             installable: true,
-            releaseUrl: 'https://github.com/starise/OpenQuota/releases/latest',
+            releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
           };
         default:
           throw new Error(`Unexpected Tauri IPC command: ${command}`);

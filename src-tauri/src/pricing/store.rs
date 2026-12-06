@@ -30,7 +30,7 @@ const FAILURE_RETRY_INTERVAL: TimeDelta = TimeDelta::minutes(30);
 const LITELLM_URL: &str =
     "https://raw.githubusercontent.com/BerriAI/litellm/main/model_prices_and_context_window.json";
 const MODELS_DEV_URL: &str = "https://models.dev/api.json";
-const SUPPLEMENT_URL: &str = "https://raw.githubusercontent.com/starise/OpenQuota/main/src-tauri/resources/pricing_supplement.json";
+const SUPPLEMENT_URL: &str = "https://raw.githubusercontent.com/starise/Quotametro/main/src-tauri/resources/pricing_supplement.json";
 const LAST_KNOWN_FILE: &str = "last_known.json";
 /// Revision of the compact catalog cache. A catalog cached under another revision is fetched
 /// again without its ETag, so data the older decoder dropped is restored.
@@ -109,7 +109,7 @@ impl ReqwestPricingHttpClient {
         Ok(Self {
             client: Client::builder()
                 .timeout(Duration::from_secs(30))
-                .user_agent("OpenQuota pricing refresh")
+                .user_agent("Quotametro pricing refresh")
                 .build()?,
         })
     }

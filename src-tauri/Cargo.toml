@@ -1,12 +1,12 @@
 [package]
-name = "openquota"
-version = "0.5.0"
+name = "quotametro"
+version = "0.1.0"
 description = "Cross-platform AI quota tracker"
-authors = ["OpenQuota contributors"]
+authors = ["Quotametro contributors"]
 edition = "2021"
 
 [lib]
-name = "openquota_lib"
+name = "quotametro_lib"
 crate-type = ["rlib"]
 
 [profile.dev]
