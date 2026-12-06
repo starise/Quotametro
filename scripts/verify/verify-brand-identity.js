@@ -169,13 +169,8 @@ const LEGACY_ALLOWED = [
     path: 'src-tauri/src/pricing/store.rs',
     line: `https://raw.githubusercontent.com/deviffyy/${LEGACY_NAME}/main/`,
   },
-  // The imported mark generator and SVGs keep their original contents for the parity proof.
-  { prefix: 'assets/brand/reference/' },
 ];
-const allowedFile = (path) =>
-  LEGACY_ALLOWED.some(
-    (rule) => (rule.prefix && path.startsWith(rule.prefix)) || (rule.path === path && !rule.line),
-  );
+const allowedFile = (path) => LEGACY_ALLOWED.some((rule) => rule.path === path && !rule.line);
 const allowedLine = (path, line) =>
   LEGACY_ALLOWED.some((rule) => rule.path === path && rule.line && line.includes(rule.line));
 
