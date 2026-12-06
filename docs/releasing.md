@@ -1,92 +1,146 @@
 # Releasing Quotametro
 
-Quotametro treats updater signatures and native operating-system signatures as separate trust
-layers. Updater artifacts must always be signed with `TAURI_SIGNING_PRIVATE_KEY`. Native Windows
-and macOS signing are independent opt-ins because they require externally provisioned certificates.
-If the updater key is encrypted, also configure `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. The updater
-key is project-generated and does not require a paid certificate authority or signing account.
+The **Release** workflow (`.github/workflows/release.yml`) builds, smoke-tests and publishes every
+release. Quotametro has two independent trust layers:
 
-## Protect the signing credentials
+- **Updater signatures** are always required. Every updater artifact is signed with a
+  project-generated key and verified against the public key bundled in `src-tauri/tauri.conf.json`
+  before publication. No paid certificate is needed.
+- **Native operating-system signatures** (Windows Authenticode, macOS Developer ID and
+  notarization) are opt-in, because they need externally provisioned certificates.
 
-Create the `release-signing` GitHub environment before running the release workflow. Under
-**Deployment branches and tags**, allow the `main` branch and `v*` tags. Protect creation and updates
-of the release tags with a tag ruleset.
+## One-time repository setup
 
-Add the updater key, its optional password, and any enabled native-signing secrets to
-`release-signing`. Remove copies of those secrets from the repository or organization scope after
-the migration. Keep the native-signing opt-ins and signer subject as repository variables.
-See [GitHub's environment setup guide](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+### Protect the signing credentials
 
-## Default release policy
+1. Create a GitHub environment named `release-signing`. Under **Deployment branches and tags**,
+   allow the `main` branch and `v*` tags. See
+   [GitHub's environment guide](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments).
+2. Protect creation and updates of `v*` tags with a tag ruleset.
+3. Store every signing secret below in `release-signing`, not at repository or organization scope.
+   Keep the native-signing switches and the Windows signer subject as repository variables.
 
-Leave both native-signing repository variables unset or set them to `false`:
+### Updater key
+
+| Kind               | Name                                 | Required                     |
+| ------------------ | ------------------------------------ | ---------------------------- |
+| Environment secret | `TAURI_SIGNING_PRIVATE_KEY`          | Always                       |
+| Environment secret | `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Only if the key is encrypted |
+
+The release stops in validation when `TAURI_SIGNING_PRIVATE_KEY` is missing.
+
+### Native signing (optional)
+
+Two repository variables switch native signing on:
 
 - `ENABLE_WINDOWS_NATIVE_SIGNING`
 - `ENABLE_MACOS_NATIVE_SIGNING`
 
-The release workflow then builds an unsigned Windows installer and an ad-hoc-signed, unnotarized
-macOS application. Package installation and startup smoke tests still run, but Authenticode,
-Gatekeeper, and notarization checks are skipped. The workflow emits warnings, and the download
-documentation describes the unavailable native trust layers.
+Each accepts only the exact strings `true` or `false`; unset means `false`. With both off, the
+workflow builds an unsigned Windows installer and an ad-hoc-signed, unnotarized macOS app.
+Installation and startup smoke tests still run, but Authenticode, Gatekeeper and notarization
+checks are skipped, and the workflow emits a warning. Updater signatures are unaffected.
 
-This default does not weaken updater verification. Tauri updater signatures are still generated,
-uploaded, and verified with the bundled public key before publication.
+#### Windows (SSL.com eSigner)
 
-## Enabling Windows native signing
+Set `ENABLE_WINDOWS_NATIVE_SIGNING` to `true` only after configuring:
 
-Set `ENABLE_WINDOWS_NATIVE_SIGNING` to `true` only after configuring all of the following:
+| Kind                | Name                     |
+| ------------------- | ------------------------ |
+| Environment secret  | `ES_USERNAME`            |
+| Environment secret  | `ES_PASSWORD`            |
+| Environment secret  | `ES_CREDENTIAL_ID`       |
+| Environment secret  | `ES_TOTP_SECRET`         |
+| Repository variable | `WINDOWS_SIGNER_SUBJECT` |
 
-| Kind               | Name                     |
-| ------------------ | ------------------------ |
-| Environment secret | `ES_USERNAME`            |
-| Environment secret | `ES_PASSWORD`            |
-| Environment secret | `ES_CREDENTIAL_ID`       |
-| Environment secret | `ES_TOTP_SECRET`         |
-| Actions variable   | `WINDOWS_SIGNER_SUBJECT` |
+The workflow signs with SSL.com CodeSignTool and requires a valid, timestamped Authenticode
+signature whose subject matches `WINDOWS_SIGNER_SUBJECT`, on both the installer and the installed
+executable. An invalid switch value or a missing secret or variable stops the whole release in
+validation; it never falls back to an unsigned Windows build.
 
-This enables the reviewed SSL.com CodeSignTool configuration. The workflow then requires a valid,
-timestamped Authenticode signature on both the installer and installed executable. Missing or
-incorrect values stop the release rather than silently producing an unsigned Windows artifact.
+#### macOS (Developer ID)
 
-## Enabling macOS native signing
-
-Set `ENABLE_MACOS_NATIVE_SIGNING` to `true` only after configuring all of the following environment
-secrets:
+Set `ENABLE_MACOS_NATIVE_SIGNING` to `true` only after configuring these environment secrets:
 
 - `APPLE_CERTIFICATE`
 - `APPLE_CERTIFICATE_PASSWORD`
 - `APPLE_ID`
-- `APPLE_PASSWORD`
+- `APPLE_PASSWORD`: an app-specific password for notarization, not the account login password.
 - `APPLE_TEAM_ID`
 
-`APPLE_PASSWORD` is an app-specific password used for notarization, not the account's normal login
-password.
+The DMG is a direct download, so the certificate is a Developer ID Application certificate, not an
+App Store Distribution certificate. When enabled, the smoke test requires the expected team
+identity, hardened runtime, secure timestamp, Gatekeeper approval and a valid notarization staple.
+An invalid switch value or a missing secret fails the macOS job instead of falling back to ad-hoc
+signing; the release then ships without a new macOS package (see
+[macOS packages](#macos-packages)).
 
-The direct-download DMG uses a Developer ID Application certificate, not an App Store Distribution
-certificate. When enabled, the workflow requires the expected team identity, hardened runtime,
-secure timestamp, Gatekeeper approval, and a valid notarization staple. Missing or incorrect values
-stop the release rather than falling back to ad-hoc signing.
+## Cutting a release
 
-Both opt-ins accept only the exact strings `true` and `false`. An invalid value stops validation so a
-typo cannot silently change release trust policy.
+Release tags have the form `vMAJOR.MINOR.PATCH` with no leading zeros and no suffix, for example
+`v0.2.0`. Any other `v*` tag fails validation.
 
-## Run and recover a release
+1. **Bump the version.** Set the same version in `package.json`, `src-tauri/tauri.conf.json` and
+   the `[package]` section of `src-tauri/Cargo.toml`, then refresh `src-tauri/Cargo.lock` (for
+   example with `cargo check --manifest-path src-tauri/Cargo.toml`), because the Rust checks run
+   with `--locked`. `pnpm verify:versions` fails when the three versions differ.
+2. **Update the changelog.** Add the release's user-facing changes to `CHANGELOG.md`.
+3. **Merge to `main`** through a pull request, with `pnpm verify` passing.
+4. **Tag the merged commit on `main` and push the tag:**
 
-Push a `vMAJOR.MINOR.PATCH` tag on `main` or start the **Release** workflow from `main` with an
-existing tag.
-Release validation runs `pnpm verify`, the same command used locally. Publication requires the
-Windows and Linux build and smoke matrix to succeed and their updater signatures to verify.
+   ```sh
+   git tag v0.2.0
+   git push origin v0.2.0
+   ```
 
-GitHub Actions builds the macOS universal package on an Intel runner. The release includes macOS
-when the DMG smoke test and updater signature verification succeed. When the runner or package
-fails validation, Windows and Linux can still be published. macOS keeps its previous verified
-version in `latest-macos.json`, which is carried forward unchanged. The first release without a
-verified Mac package has no macOS manifest. A published release is never backfilled by a rerun.
+   The push starts the **Release** workflow. You can also start it manually from `main` with the
+   existing tag as input.
 
-**CI** and **macOS CI** run code checks on pull requests and pushes to `main`. **Release** builds
-and smoke-tests the packages. To run the macOS code checks manually, choose `macos-26-intel` for
-Intel or `macos-26` or `macos-15` for Apple Silicon.
+The workflow then:
 
-For a transient failure, use **Re-run failed jobs** on the original release run. If you need to
-change the signing policy or replace a draft asset, start a full **Release** run for the tag so
-that all packages are built and smoke-tested again.
+1. **Validates** that the tag is well formed, exists and is reachable from `main`; that it matches
+   the application version (`scripts/verify/verify-versions.js <tag>`); that the signing policy and
+   credentials are consistent; and that `pnpm verify` passes.
+2. **Creates a draft release** titled `Quotametro <version>`, with GitHub-generated notes below a
+   fixed introduction. If a draft for the tag already exists, it reuses it; if a published release
+   exists, it stops.
+3. **Builds and smoke-tests** each package and uploads it with its updater signature to the draft:
+
+   | Platform      | Packages                      |
+   | ------------- | ----------------------------- |
+   | Windows x64   | NSIS installer                |
+   | Windows ARM64 | NSIS installer                |
+   | Linux x64     | `.deb` and AppImage           |
+   | Linux ARM64   | `.deb` and AppImage           |
+   | macOS         | Universal DMG and app archive |
+
+4. **Verifies and publishes.** Once every Windows and Linux job has succeeded, it verifies all
+   updater signatures with the bundled public key, writes `latest.json` (and `latest-macos.json`
+   when available), checks that the tag still points at the validated commit, publishes the
+   release as latest and confirms the public downloads respond.
+
+Publication is automatic. Edit the notes in the draft while the builds run, or on the published
+release.
+
+### macOS packages
+
+The macOS build runs on an Intel runner and is not required for publication. The release includes
+macOS only when the DMG smoke test and the updater signature verification succeed. Otherwise
+Windows and Linux are still published, and the previous release's `latest-macos.json` is carried
+forward unchanged, so Mac users stay on the last verified version. Before the first verified Mac
+package, there is no macOS manifest.
+
+## Recovering a failed release
+
+- **Transient failure** (runner, network): use **Re-run failed jobs** on the original run.
+- **Changed signing policy, or a draft asset to replace:** start a full **Release** run from `main`
+  with the same tag. It reuses the draft, and every package is built and smoke-tested again.
+- **Wrong version or a code fix needed:** delete the draft release and the tag (the tag ruleset
+  must allow it), fix the problem on `main`, and tag again. A tag that moves after validation stops
+  publication.
+- **Already published:** reruns never change a published release. Ship the fix as a new patch
+  version.
+
+**CI** and **macOS CI** run the code checks on pull requests and pushes to `main`; only
+**Release** builds packages. To run the macOS checks manually, start **macOS CI** and choose
+`macos-26-intel` for Intel, or `macos-26` or `macos-15` for Apple Silicon.
