@@ -93,6 +93,43 @@ pub fn project(window: &QuotaWindow, now: DateTime<Utc>) -> PaceProjection {
     }
 }
 
+/// How much a Quota is at risk, shared by every surface that colours a Quota.
+///
+/// The macOS menu bar draws a template image, so only the coloured tray gauge on other platforms
+/// uses it.
+#[cfg(any(not(target_os = "macos"), test))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuotaStatus {
+    Healthy,
+    Caution,
+    Critical,
+}
+
+/// Derives the Quota status from the Pace projection, falling back to the usage so far when the
+/// Quota has no projection. Mirrors the dashboard meter so both surfaces agree.
+#[cfg(any(not(target_os = "macos"), test))]
+pub fn quota_status(window: &QuotaWindow, now: DateTime<Utc>) -> QuotaStatus {
+    match project(window, now).severity {
+        PaceSeverity::Healthy => QuotaStatus::Healthy,
+        PaceSeverity::Close => QuotaStatus::Caution,
+        PaceSeverity::RunningOut | PaceSeverity::Spent => QuotaStatus::Critical,
+        PaceSeverity::Untracked => {
+            let used = if window.used_percent.is_finite() {
+                window.used_percent.clamp(0.0, 100.0).round()
+            } else {
+                0.0
+            };
+            if used >= 90.0 {
+                QuotaStatus::Critical
+            } else if used >= 80.0 {
+                QuotaStatus::Caution
+            } else {
+                QuotaStatus::Healthy
+            }
+        }
+    }
+}
+
 fn is_visibly_spent(window: &QuotaWindow, used_percent: f64) -> bool {
     if window.format == QuotaFormat::Dollars {
         if let (Some(used), Some(limit)) = (window.used_value, window.limit_value) {
@@ -366,8 +403,8 @@ mod tests {
     use chrono::{Duration, TimeZone, Utc};
 
     use super::{
-        project, transition, Milestone, NotificationEvaluator, NotificationState, PaceAlert,
-        PaceSeverity,
+        project, quota_status, transition, Milestone, NotificationEvaluator, NotificationState,
+        PaceAlert, PaceSeverity, QuotaStatus,
     };
     use crate::models::{
         AppSettings, MetricDefinition, MetricLayout, MetricSection, MetricSource,
@@ -411,6 +448,35 @@ mod tests {
         assert_eq!(
             project(&window(60.0, 0.5), now).severity,
             PaceSeverity::RunningOut
+        );
+    }
+
+    #[test]
+    fn quota_status_follows_the_pace_projection() {
+        let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        assert_eq!(quota_status(&window(30.0, 0.5), now), QuotaStatus::Healthy);
+        assert_eq!(quota_status(&window(46.0, 0.5), now), QuotaStatus::Caution);
+        assert_eq!(quota_status(&window(30.0, 0.2), now), QuotaStatus::Critical);
+        assert_eq!(
+            quota_status(&window(100.0, 0.5), now),
+            QuotaStatus::Critical
+        );
+    }
+
+    #[test]
+    fn quota_status_without_a_projection_follows_the_usage_so_far() {
+        let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        let untracked = |used: f64| QuotaWindow {
+            resets_at: None,
+            ..window(used, 0.5)
+        };
+        assert_eq!(quota_status(&untracked(79.4), now), QuotaStatus::Healthy);
+        assert_eq!(quota_status(&untracked(79.5), now), QuotaStatus::Caution);
+        assert_eq!(quota_status(&untracked(89.4), now), QuotaStatus::Caution);
+        assert_eq!(quota_status(&untracked(89.5), now), QuotaStatus::Critical);
+        assert_eq!(
+            quota_status(&untracked(f64::NAN), now),
+            QuotaStatus::Healthy
         );
     }
 
