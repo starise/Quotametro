@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{auth::ClaudeOAuthConfig, ClaudeError};
 
-/// The oldest Claude Code version OpenQuota identifies as. Anthropic decides some answers, such as
+/// The oldest Claude Code version Quotametro identifies as. Anthropic decides some answers, such as
 /// rate limit reset eligibility, by the client version, and refuses old ones.
 const MIN_CLAUDE_CODE_VERSION: &str = "2.1.332";
 

@@ -9,7 +9,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
         std::env::var_os("HOME").map(PathBuf::from),
     )?;
     let executable =
-        std::env::current_exe().map_err(|_| "OpenQuota executable path could not be resolved.")?;
+        std::env::current_exe().map_err(|_| "Quotametro executable path could not be resolved.")?;
     set_enabled_at(&path, &executable, enabled)
 }
 

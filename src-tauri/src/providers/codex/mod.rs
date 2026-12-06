@@ -144,7 +144,7 @@ pub enum CodexError {
         "Subscription usage is unavailable for API-key-only logins. Sign in to Codex with ChatGPT."
     )]
     ApiKeyOnly,
-    #[error("Open Codex to renew your session, then refresh OpenQuota.")]
+    #[error("Open Codex to renew your session, then refresh Quotametro.")]
     TokenExpired,
     #[error("Codex auth data is invalid. Run `codex` to sign in again.")]
     InvalidAuth,
@@ -158,7 +158,7 @@ pub enum CodexError {
     ConnectionFailed,
     #[error("Local Codex usage logs could not be processed.")]
     LocalUsage,
-    #[error("OpenQuota cache is unavailable.")]
+    #[error("Quotametro cache is unavailable.")]
     Storage,
 }
 

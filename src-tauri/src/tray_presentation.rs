@@ -61,10 +61,10 @@ pub fn update(
     };
     let groups = resolved_groups(state, settings, registry, Utc::now());
     let tooltip = if groups.is_empty() {
-        "OpenQuota".to_owned()
+        "Quotametro".to_owned()
     } else {
         format!(
-            "OpenQuota\n{}",
+            "Quotametro\n{}",
             groups
                 .iter()
                 .flat_map(|group| group.metrics.iter())

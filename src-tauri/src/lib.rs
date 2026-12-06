@@ -64,28 +64,28 @@ fn install_tray(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         let settings_item =
             MenuItem::with_id(app, "settings", "Settings", true, Some("CmdOrCtrl+,"))?;
         let separator = PredefinedMenuItem::separator(app)?;
-        let quit = MenuItem::with_id(app, "quit", "Quit OpenQuota", true, Some("CmdOrCtrl+Q"))?;
+        let quit = MenuItem::with_id(app, "quit", "Quit Quotametro", true, Some("CmdOrCtrl+Q"))?;
         Menu::with_items(app, &[&settings_item, &separator, &quit])?
     };
     #[cfg(not(target_os = "macos"))]
     let menu = {
-        let open = MenuItem::with_id(app, "open", "Show OpenQuota", true, None::<&str>)?;
+        let open = MenuItem::with_id(app, "open", "Show Quotametro", true, None::<&str>)?;
         let customize = MenuItem::with_id(app, "customize", "Customize…", true, None::<&str>)?;
         let settings_item = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
         let separator = PredefinedMenuItem::separator(app)?;
-        let quit = MenuItem::with_id(app, "quit", "Quit OpenQuota", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", "Quit Quotametro", true, None::<&str>)?;
         Menu::with_items(app, &[&open, &customize, &settings_item, &separator, &quit])?
     };
 
     let icon = app
         .default_window_icon()
-        .ok_or_else(|| std::io::Error::other("OpenQuota application icon is unavailable"))?
+        .ok_or_else(|| std::io::Error::other("Quotametro application icon is unavailable"))?
         .clone();
     let tray = TrayIconBuilder::with_id("quotametro-tray")
         .icon(icon)
         .menu(&menu);
     #[cfg(not(target_os = "linux"))]
-    let tray = tray.tooltip("OpenQuota").show_menu_on_left_click(false);
+    let tray = tray.tooltip("Quotametro").show_menu_on_left_click(false);
     let tray = tray.on_menu_event(|app, event| match event.id.as_ref() {
         "open" => {
             app.state::<PopupDismissGuard>().cancel_pending();
@@ -514,5 +514,5 @@ pub fn run() {
         ])
         .on_window_event(handle_window_event)
         .run(tauri::generate_context!())
-        .expect("error while running OpenQuota");
+        .expect("error while running Quotametro");
 }

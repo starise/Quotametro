@@ -127,7 +127,7 @@ pub enum AntigravityError {
     NotSignedIn,
     #[error("Antigravity sign-in expired. Open Antigravity or run `agy` to refresh.")]
     AuthExpired,
-    #[error("Google denied access to Antigravity quotas from OpenQuota. Run `/usage` in `agy` to view your limits.")]
+    #[error("Google denied access to Antigravity quotas from Quotametro. Run `/usage` in `agy` to view your limits.")]
     QuotaAccessDenied,
     #[error("Antigravity credentials could not be read from secure storage.")]
     CredentialStoreUnreadable,

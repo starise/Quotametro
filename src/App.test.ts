@@ -63,7 +63,7 @@ function mockInvoke(
   });
 }
 
-describe('OpenQuota dashboard', () => {
+describe('Quotametro dashboard', () => {
   beforeEach(() => {
     mocks.currentMonitor.mockResolvedValue({
       scaleFactor: 1,
@@ -112,7 +112,7 @@ describe('OpenQuota dashboard', () => {
           version: null,
           body: null,
           installable: true,
-          releaseUrl: 'https://github.com/starise/OpenQuota/releases/latest',
+          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
         });
       return Promise.reject(new Error(`unexpected command ${command}`));
     });
@@ -133,7 +133,7 @@ describe('OpenQuota dashboard', () => {
       'data-tooltip',
       '$3.84 · Estimated locally, so it may be off',
     );
-    expect(screen.getByText(`OpenQuota ${import.meta.env.APP_VERSION}`)).toBeInTheDocument();
+    expect(screen.getByText(`Quotametro ${import.meta.env.APP_VERSION}`)).toBeInTheDocument();
     expect(container.querySelector('.floating-chrome')).not.toBeInTheDocument();
   });
 
@@ -213,7 +213,7 @@ describe('OpenQuota dashboard', () => {
       await screen.findByText('Plus');
       const dragSurface = container.querySelector<HTMLElement>('.floating-chrome__drag');
       expect(dragSurface).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Hide OpenQuota' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Hide Quotametro' })).toBeInTheDocument();
       expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
         'panel-resize-dragger--bottom',
       );
@@ -342,7 +342,7 @@ describe('OpenQuota dashboard', () => {
           version: null,
           body: null,
           installable: true,
-          releaseUrl: 'https://github.com/starise/OpenQuota/releases/latest',
+          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
         });
       return Promise.resolve(multiProviderSettings);
     });
@@ -404,7 +404,7 @@ describe('OpenQuota dashboard', () => {
           version: null,
           body: null,
           installable: true,
-          releaseUrl: 'https://github.com/starise/OpenQuota/releases/latest',
+          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
         });
       return Promise.resolve();
     });
@@ -856,13 +856,13 @@ describe('OpenQuota dashboard', () => {
           version: null,
           body: null,
           installable: true,
-          releaseUrl: 'https://github.com/starise/OpenQuota/releases/latest',
+          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
         });
       return Promise.resolve();
     });
     render(App);
     await screen.findByText('Plus');
-    expect(screen.getByRole('button', { name: 'Close OpenQuota' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close Quotametro' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Keep Window Open' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Return to Tray Popup' })).not.toBeInTheDocument();
     await fireEvent.click(screen.getByLabelText('Open options'));
@@ -947,7 +947,7 @@ describe('OpenQuota dashboard', () => {
           version: null,
           body: null,
           installable: true,
-          releaseUrl: 'https://github.com/starise/OpenQuota/releases/latest',
+          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
         });
       return Promise.resolve();
     });
@@ -1426,7 +1426,7 @@ describe('OpenQuota dashboard', () => {
     );
     expect(within(provider).getByRole('region', { name: 'Codex usage' })).toBe(card);
     expect(provider.querySelector('.provider-status-slot')).not.toHaveClass('active');
-    expect(screen.getByText('OpenQuota could not start a provider refresh.')).toBeInTheDocument();
+    expect(screen.getByText('Quotametro could not start a provider refresh.')).toBeInTheDocument();
     expect(screen.getByText('Next update in 1m')).toBeInTheDocument();
   });
 
@@ -1667,7 +1667,7 @@ describe('OpenQuota dashboard', () => {
     render(App);
     await screen.findByText('Plus');
     const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
-    screen.getByLabelText('OpenQuota usage dashboard').dispatchEvent(event);
+    screen.getByLabelText('Quotametro usage dashboard').dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
   });
 
@@ -1834,9 +1834,9 @@ describe('OpenQuota dashboard', () => {
     render(App);
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
-    const trigger = screen.getByRole('button', { name: 'About OpenQuota' });
+    const trigger = screen.getByRole('button', { name: 'About Quotametro' });
     await fireEvent.click(trigger);
-    expect(screen.getByRole('dialog', { name: 'About OpenQuota' })).toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'About Quotametro' })).toBeInTheDocument();
     const close = screen.getByRole('button', { name: 'Close About' });
     await waitFor(() => expect(close).toHaveFocus());
     expect(close.querySelector('svg')).not.toBeNull();
@@ -1844,7 +1844,7 @@ describe('OpenQuota dashboard', () => {
     await fireEvent.keyDown(close, { key: 'Tab' });
     expect(close).toHaveFocus();
     await fireEvent.keyDown(close, { key: 'Escape' });
-    expect(screen.queryByRole('dialog', { name: 'About OpenQuota' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'About Quotametro' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByLabelText('Open options')).toHaveFocus());
   });
 

@@ -15,13 +15,13 @@ use crate::{
 
 #[derive(Debug, Error)]
 pub enum StorageError {
-    #[error("OpenQuota data directory could not be created")]
+    #[error("Quotametro data directory could not be created")]
     CreateDirectory(#[source] std::io::Error),
-    #[error("OpenQuota database is unavailable")]
+    #[error("Quotametro database is unavailable")]
     Database(#[from] rusqlite::Error),
-    #[error("Cached OpenQuota data is invalid")]
+    #[error("Cached Quotametro data is invalid")]
     InvalidCache(#[from] serde_json::Error),
-    #[error("OpenQuota database lock is unavailable")]
+    #[error("Quotametro database lock is unavailable")]
     Poisoned,
 }
 
