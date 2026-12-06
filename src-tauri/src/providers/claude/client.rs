@@ -160,14 +160,19 @@ fn parse_version(value: &str) -> Option<(u64, u64, u64)> {
     parts.next().is_none().then_some(version)
 }
 
+/// A zero or past wait reads as no hint, because it would end the cooldown at once and let every
+/// refresh hit the rate limit again.
 fn parse_retry_after(value: &str, now: DateTime<Utc>) -> Option<u64> {
     let value = value.trim();
-    if let Ok(seconds) = value.parse::<u64>() {
-        return Some(seconds);
-    }
-    let date = DateTime::parse_from_rfc2822(value).ok()?.to_utc();
-    let milliseconds = date.signed_duration_since(now).num_milliseconds().max(0) as u64;
-    Some(milliseconds.div_ceil(1000))
+    let seconds = match value.parse::<u64>() {
+        Ok(seconds) => seconds,
+        Err(_) => {
+            let date = DateTime::parse_from_rfc2822(value).ok()?.to_utc();
+            let milliseconds = date.signed_duration_since(now).num_milliseconds().max(0) as u64;
+            milliseconds.div_ceil(1000)
+        }
+    };
+    (seconds > 0).then_some(seconds)
 }
 
 #[cfg(test)]
@@ -246,6 +251,11 @@ mod tests {
         assert_eq!(
             parse_retry_after("Wed, 21 Oct 2015 07:28:00 GMT", now),
             Some(60)
+        );
+        assert_eq!(parse_retry_after("0", now), None);
+        assert_eq!(
+            parse_retry_after("Wed, 21 Oct 2015 07:26:00 GMT", now),
+            None
         );
     }
 }

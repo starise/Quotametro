@@ -499,6 +499,10 @@ impl ClaudeProvider {
         self.ensure_account_identity_current()?;
         if status == StatusCode::TOO_MANY_REQUESTS {
             let retry = retry_after.unwrap_or(5 * 60);
+            crate::app_warn!(
+                "provider:claude",
+                "usage request returned HTTP 429; retrying in {retry}s"
+            );
             if let Ok(mut until) = self.rate_limited_until.lock() {
                 *until = Some(now + Duration::seconds(retry as i64));
             }
