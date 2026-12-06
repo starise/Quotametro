@@ -81,20 +81,20 @@ Every release signs its update payloads, and Quotametro verifies that signature 
 
 ## Supported providers
 
-| Provider                                         | Available metrics                                                                                  |
-| :----------------------------------------------- | :------------------------------------------------------------------------------------------------- |
-| [**Claude Code**](docs/providers/claude.md)      | Multiple accounts, session and weekly limits, model-specific usage, token history, estimated spend |
-| [**Codex**](docs/providers/codex.md)             | Session and weekly limits, credits, token history, model breakdown, estimated spend                |
-| [**Cursor**](docs/providers/cursor.md)           | Total, Auto and API usage, credits, token history, estimated spend                                 |
-| [**Antigravity**](docs/providers/antigravity.md) | Shared Gemini and Claude quota pools                                                               |
-| [**Copilot**](docs/providers/copilot.md)         | Premium requests, extra usage, chat and completion quotas, organization billing                    |
-| [**Devin**](docs/providers/devin.md)             | Daily and weekly limits, reset times, extra usage balance                                          |
-| [**Grok**](docs/providers/grok.md)               | Weekly allowance, extra usage status, token history, estimated spend                               |
-| [**OpenCode**](docs/providers/opencode.md)       | OpenCode Go session, weekly and monthly spend caps, local hosted usage history                     |
-| [**OpenRouter**](docs/providers/openrouter.md)   | Credit balance, daily, weekly and monthly spend                                                    |
-| [**Z.ai**](docs/providers/zai.md)                | GLM Coding Plan session, weekly and MCP quotas                                                     |
-| [**Kimi**](docs/providers/kimi.md)               | Kimi Code session and weekly quotas                                                                |
-| [**MiniMax**](docs/providers/minimax.md)         | Token Plan session and weekly quotas                                                               |
+| Provider                                         | Available metrics                                                                                                                 |
+| :----------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| [**Claude Code**](docs/providers/claude.md)      | Multiple accounts, session and weekly limits, model-specific limits, rate limit resets, token history, estimated spend            |
+| [**Codex**](docs/providers/codex.md)             | Session, weekly and monthly limits, Spark limits, extra usage, rate limit resets, token history, model breakdown, estimated spend |
+| [**Cursor**](docs/providers/cursor.md)           | Total, Auto and API usage, credits, token history, estimated spend                                                                |
+| [**Antigravity**](docs/providers/antigravity.md) | Shared Gemini and Claude quota pools, token history, estimated spend                                                              |
+| [**Copilot**](docs/providers/copilot.md)         | Credits, extra usage, chat and completion quotas, organization billing                                                            |
+| [**Devin**](docs/providers/devin.md)             | Daily and weekly limits, reset times, extra usage balance                                                                         |
+| [**Grok**](docs/providers/grok.md)               | Weekly allowance, extra usage status, token history, estimated spend                                                              |
+| [**OpenCode**](docs/providers/opencode.md)       | OpenCode Go session, weekly and monthly spend caps, local hosted usage history                                                    |
+| [**OpenRouter**](docs/providers/openrouter.md)   | Credits, balance, key limit, daily, weekly and monthly spend per key                                                              |
+| [**Z.ai**](docs/providers/zai.md)                | GLM Coding Plan session, weekly and MCP quotas                                                                                    |
+| [**Kimi**](docs/providers/kimi.md)               | Kimi Code session and monthly quotas                                                                                              |
+| [**MiniMax**](docs/providers/minimax.md)         | Token Plan session and weekly quotas                                                                                              |
 
 Most providers use credentials already available on your computer. OpenRouter, Z.ai, Kimi, and MiniMax require API keys, which can be added in Customize and are stored in your operating system's credential store.
 
