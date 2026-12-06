@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 
 const root = new URL('../../', import.meta.url);
@@ -117,7 +118,6 @@ const scanRust = (directory) => {
     if (entry.isDirectory()) scanRust(path);
     else if (entry.name.endsWith('.rs')) {
       const source = read(path);
-      expect(!source.includes('OPENQUOTA_'), `${path} must use the QUOTAMETRO_ prefix.`);
       for (const match of source.matchAll(
         /concat!\("([^"/]+)\/", env!\("CARGO_PKG_VERSION"\)\)/g,
       )) {
@@ -151,19 +151,56 @@ expect(
   'The macOS smoke script must launch the renamed app bundle.',
 );
 
-const legacy = /openquota/i;
-const releaseFiles = [
-  '.github/workflows/release.yml',
-  '.github/workflows/ci.yml',
-  '.github/workflows/macos-ci.yml',
-  '.github/actions/platform-smoke/action.yml',
-  ...fs
-    .readdirSync(new URL('.github/actions/platform-smoke/scripts', root))
-    .map((name) => `.github/actions/platform-smoke/scripts/${name}`),
-  ...fs.readdirSync(new URL('.github/scripts', root)).map((name) => `.github/scripts/${name}`),
+// The upstream name may only appear where Quotametro credits or reproduces upstream material.
+// Built from parts so this script does not match itself. Each line rule allows only lines that
+// contain its exact text.
+const LEGACY_NAME = ['Open', 'Quota'].join('');
+const legacy = new RegExp(LEGACY_NAME, 'i');
+const LEGACY_ALLOWED = [
+  // The MIT license keeps the upstream copyright line unchanged.
+  { path: 'LICENSE' },
+  // The README credits the upstream project Quotametro was forked from.
+  {
+    path: 'README.md',
+    line: `href="https://github.com/deviffyy/${LEGACY_NAME}">${LEGACY_NAME}</a>`,
+  },
+  // Cached pricing fixtures record supplement URLs from the upstream repository.
+  {
+    path: 'src-tauri/src/pricing/store.rs',
+    line: `https://raw.githubusercontent.com/deviffyy/${LEGACY_NAME}/main/`,
+  },
+  // The imported mark generator and SVGs keep their original contents for the parity proof.
+  { prefix: 'assets/brand/reference/' },
+  // The Code of Conduct enforcement contact stays until a Quotametro address exists.
+  {
+    path: 'CODE_OF_CONDUCT.md',
+    line: `(mailto:${LEGACY_NAME.toLowerCase()}@proton.me)`,
+  },
 ];
-for (const path of releaseFiles) {
-  expect(!legacy.test(path) && !legacy.test(read(path)), `${path} must not name OpenQuota.`);
+const allowedFile = (path) =>
+  LEGACY_ALLOWED.some(
+    (rule) => (rule.prefix && path.startsWith(rule.prefix)) || (rule.path === path && !rule.line),
+  );
+const allowedLine = (path, line) =>
+  LEGACY_ALLOWED.some((rule) => rule.path === path && rule.line && line.includes(rule.line));
+
+const tracked = execFileSync('git', ['ls-files', '-z'], { cwd: root, encoding: 'utf8' })
+  .split('\0')
+  .filter(Boolean);
+for (const path of tracked) {
+  if (allowedFile(path)) continue;
+  expect(!legacy.test(path), `${path} must not name ${LEGACY_NAME} in its path.`);
+  if (!exists(path)) continue;
+  const bytes = fs.readFileSync(new URL(path, root));
+  if (bytes.includes(0)) continue;
+  bytes
+    .toString('utf8')
+    .split(/\r?\n/)
+    .forEach((line, index) => {
+      if (legacy.test(line) && !allowedLine(path, line)) {
+        failures.push(`${path}:${index + 1} must not name ${LEGACY_NAME}.`);
+      }
+    });
 }
 
 if (failures.length > 0) {
