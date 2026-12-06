@@ -82,10 +82,10 @@ const catalog: ProviderCatalog = {
       trend('codex.trend'),
       ...periods('codex'),
     ]),
-    provider('cursor', 'Cursor', [
-      quota('cursor.usage', 'Total Usage', 'usage', 'alwaysVisible'),
-      trend('cursor.trend'),
-      ...periods('cursor'),
+    provider('antigravity', 'Antigravity', [
+      quota('antigravity.geminiWeekly', 'Weekly', 'geminiWeekly', 'alwaysVisible'),
+      trend('antigravity.trend'),
+      ...periods('antigravity'),
     ]),
   ],
 };
@@ -112,7 +112,6 @@ function quotaWindow(
 
 const SESSION = 5 * 3600;
 const WEEK = 7 * 86400;
-const MONTH = 30 * 86400;
 
 // A deterministic, uneven 30-day history so the trend bars look like real work.
 function history(seed: number, costPerDay: number, tokensPerDollar: number): UsageHistory {
@@ -193,10 +192,10 @@ const usage: UsageViewState = {
       ],
       history(4, 7, 560_000),
     ),
-    cursor: state(
-      'cursor',
+    antigravity: state(
+      'antigravity',
       'Pro',
-      [quotaWindow('usage', 'Total Usage', 47, 12 * DAY + 5 * HOUR, MONTH)],
+      [quotaWindow('geminiWeekly', 'Weekly', 47, 2 * DAY + 5 * HOUR, WEEK)],
       history(7, 15, 300_000),
     ),
   },
