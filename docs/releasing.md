@@ -1,10 +1,7 @@
 # Releasing Quotametro
 
-Releases are built, smoke-tested and published by the **Release** workflow
-(`.github/workflows/release.yml`). This document covers the one-time repository setup, cutting a
-release, and recovering a failed one.
-
-Quotametro has two independent trust layers:
+The **Release** workflow (`.github/workflows/release.yml`) builds, smoke-tests and publishes every
+release. Quotametro has two independent trust layers:
 
 - **Updater signatures** are always required. Every updater artifact is signed with a
   project-generated key and verified against the public key bundled in `src-tauri/tauri.conf.json`
@@ -22,10 +19,6 @@ Quotametro has two independent trust layers:
 2. Protect creation and updates of `v*` tags with a tag ruleset.
 3. Store every signing secret below in `release-signing`, not at repository or organization scope.
    Keep the native-signing switches and the Windows signer subject as repository variables.
-
-The **Validate release**, **Build and smoke** (Windows and Linux) and **Build and smoke macOS
-Universal** jobs run in `release-signing`. The jobs that create and publish the GitHub release do
-not.
 
 ### Updater key
 
@@ -91,9 +84,7 @@ Release tags have the form `vMAJOR.MINOR.PATCH` with no leading zeros and no suf
    the `[package]` section of `src-tauri/Cargo.toml`, then refresh `src-tauri/Cargo.lock` (for
    example with `cargo check --manifest-path src-tauri/Cargo.toml`), because the Rust checks run
    with `--locked`. `pnpm verify:versions` fails when the three versions differ.
-2. **Update the changelog.** Add the release's user-facing changes to `CHANGELOG.md` at the
-   repository root. The file does not exist yet
-   ([#19](https://github.com/starise/Quotametro/issues/19) adds it); until then, skip this step.
+2. **Update the changelog.** Add the release's user-facing changes to `CHANGELOG.md`.
 3. **Merge to `main`** through a pull request, with `pnpm verify` passing.
 4. **Tag the merged commit on `main` and push the tag:**
 
@@ -128,8 +119,8 @@ The workflow then:
    when available), checks that the tag still points at the validated commit, publishes the
    release as latest and confirms the public downloads respond.
 
-Publication is automatic: there is no manual approval step. Review the draft's notes while the
-builds run, or edit the published release afterwards.
+Publication is automatic. Edit the notes in the draft while the builds run, or on the published
+release.
 
 ### macOS packages
 
@@ -144,8 +135,9 @@ package, there is no macOS manifest.
 - **Transient failure** (runner, network): use **Re-run failed jobs** on the original run.
 - **Changed signing policy, or a draft asset to replace:** start a full **Release** run from `main`
   with the same tag. It reuses the draft, and every package is built and smoke-tested again.
-- **Wrong version or a code fix needed:** delete the draft release and the tag (the tag ruleset must allow it), fix the problem on
-  `main`, and tag again. A tag that moves after validation stops publication.
+- **Wrong version or a code fix needed:** delete the draft release and the tag (the tag ruleset
+  must allow it), fix the problem on `main`, and tag again. A tag that moves after validation stops
+  publication.
 - **Already published:** reruns never change a published release. Ship the fix as a new patch
   version.
 
