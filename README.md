@@ -10,16 +10,9 @@
 
 <p align="center">
   <strong>Track usage and limits across your AI coding tools.</strong><br>
-  <em>Maintenance-first. Stability-focused.</em><br>
 </p>
 
 <p align="center">
-  <a href="#project-philosophy"
-    ><img
-      src="https://img.shields.io/badge/status-actively%20maintained-brightgreen"
-      alt="Actively maintained"
-    ></a
-  >
   <a href="https://github.com/starise/Quotametro/actions/workflows/ci.yml"
     ><img
       src="https://github.com/starise/Quotametro/actions/workflows/ci.yml/badge.svg"
@@ -63,43 +56,39 @@ Quotametro brings usage data from Claude Code, Codex, Cursor, Copilot, and other
 
 ## Download
 
-Visit the [releases page](https://github.com/starise/Quotametro/releases) for available builds and release notes.
-
 | Platform    | Architecture          | Package                            |
 | :---------- | :-------------------- | :--------------------------------- |
 | **Windows** | x64 / ARM64           | NSIS installer (`.exe`)            |
 | **macOS**   | Apple Silicon / Intel | Universal DMG (`.dmg`)             |
 | **Linux**   | x64 / ARM64           | AppImage / Debian package (`.deb`) |
 
-Windows installers use the `_x64-setup.exe` or `_arm64-setup.exe` suffix. The macOS `_universal.dmg` requires macOS 11 or later. Linux builds are provided as `.AppImage` or `.deb` packages when available.
+Get them from the [releases page](https://github.com/starise/Quotametro/releases). Windows installers end in `_x64-setup.exe` or `_arm64-setup.exe`. The macOS DMG requires macOS 11 or later.
 
 ### Updates and signing
 
-Quotametro supports automatic updates using cryptographically signed update payloads. Updater signatures are independent of native operating-system package signing. Check the release notes for updater availability and native-signing status.
+Quotametro verifies the signature of every update before installing it. Native Windows and macOS code signing is enabled per release; the release notes say whether the installers are signed.
 
 > [!IMPORTANT]
-> Releases without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, manual approval may be required in Privacy & Security. Download Quotametro builds only from the [starise/Quotametro releases page](https://github.com/starise/Quotametro/releases).
+> Installers without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, approve the app in Privacy & Security. Download Quotametro only from the [releases page](https://github.com/starise/Quotametro/releases).
 
 ## Supported providers
 
-| Provider                                         | Available metrics                                                                                  |
-| :----------------------------------------------- | :------------------------------------------------------------------------------------------------- |
-| [**Claude Code**](docs/providers/claude.md)      | Multiple accounts, session and weekly limits, model-specific usage, token history, estimated spend |
-| [**Codex**](docs/providers/codex.md)             | Session and weekly limits, credits, token history, model breakdown, estimated spend                |
-| [**Cursor**](docs/providers/cursor.md)           | Total, Auto and API usage, credits, token history, estimated spend                                 |
-| [**Antigravity**](docs/providers/antigravity.md) | Shared Gemini and Claude quota pools                                                               |
-| [**Copilot**](docs/providers/copilot.md)         | Premium requests, extra usage, chat and completion quotas, organization billing                    |
-| [**Devin**](docs/providers/devin.md)             | Daily and weekly limits, reset times, extra usage balance                                          |
-| [**Grok**](docs/providers/grok.md)               | Weekly allowance, extra usage status, token history, estimated spend                               |
-| [**OpenCode**](docs/providers/opencode.md)       | OpenCode Go session, weekly and monthly spend caps, local hosted usage history                     |
-| [**OpenRouter**](docs/providers/openrouter.md)   | Credit balance, daily, weekly and monthly spend                                                    |
-| [**Z.ai**](docs/providers/zai.md)                | GLM Coding Plan session, weekly and MCP quotas                                                     |
-| [**Kimi**](docs/providers/kimi.md)               | Kimi Code session and weekly quotas                                                                |
-| [**MiniMax**](docs/providers/minimax.md)         | Token Plan session and weekly quotas                                                               |
+| Provider                                         | Available metrics                                                                                                                 |
+| :----------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------- |
+| [**Claude Code**](docs/providers/claude.md)      | Multiple accounts, session and weekly limits, model-specific limits, rate limit resets, token history, estimated spend            |
+| [**Codex**](docs/providers/codex.md)             | Session, weekly and monthly limits, Spark limits, extra usage, rate limit resets, token history, model breakdown, estimated spend |
+| [**Cursor**](docs/providers/cursor.md)           | Total, Auto and API usage, credits, token history, estimated spend                                                                |
+| [**Antigravity**](docs/providers/antigravity.md) | Shared Gemini and Claude quota pools, token history, estimated spend                                                              |
+| [**Copilot**](docs/providers/copilot.md)         | Credits, extra usage, chat and completion quotas, organization billing                                                            |
+| [**Devin**](docs/providers/devin.md)             | Daily and weekly limits, reset times, extra usage balance                                                                         |
+| [**Grok**](docs/providers/grok.md)               | Weekly allowance, extra usage status, token history, estimated spend                                                              |
+| [**OpenCode**](docs/providers/opencode.md)       | OpenCode Go session, weekly and monthly spend caps, local hosted usage history                                                    |
+| [**OpenRouter**](docs/providers/openrouter.md)   | Credits, balance, key limit, daily, weekly and monthly spend per key                                                              |
+| [**Z.ai**](docs/providers/zai.md)                | GLM Coding Plan session, weekly and MCP quotas                                                                                    |
+| [**Kimi**](docs/providers/kimi.md)               | Kimi Code session and monthly quotas                                                                                              |
+| [**MiniMax**](docs/providers/minimax.md)         | Token Plan session and weekly quotas                                                                                              |
 
-Most providers use credentials already available on your computer. OpenRouter, Z.ai, Kimi, and MiniMax require API keys, which can be added in Customize and are stored in your operating system's credential store.
-
-Codex subscription limits require a ChatGPT login and are not available in API-key-only sessions.
+Most providers reuse the sign-in of their own app or CLI. OpenRouter, Z.ai, Kimi, and MiniMax need an API key, which you add in Customize.
 
 ## Features
 
@@ -114,80 +103,14 @@ Codex subscription limits require a ChatGPT login and are not available in API-k
 
 ## Privacy
 
-Quotametro runs locally, with no required account, cloud backend, analytics, or usage telemetry of its own. It communicates with supported providers as needed to retrieve usage information. API keys configured in the app are stored in the operating system's credential store.
+Quotametro runs locally: no account, cloud backend, analytics, or telemetry. It contacts only the providers you use, to read their usage. API keys added in the app are kept in the operating system's credential store.
 
-## Project philosophy
+## Documentation
 
-**Keep Quotametro useful, reliable, and up to date.**
-
-The goal of this independent continuation is to preserve the original application's simplicity and functionality while maintaining compatibility with an evolving ecosystem of AI coding tools.
-
-Development prioritizes:
-
-- Bug fixes and stability improvements.
-- Dependency and security updates.
-- Compatibility with evolving provider APIs and services.
-- Small, meaningful quality-of-life improvements.
-- Preservation of the original user experience whenever practical.
-
-New features are welcome when they provide clear value without introducing unnecessary complexity or long-term maintenance costs. There is no commitment to a fixed release schedule.
-
-## Development
-
-### Requirements
-
-- Node.js 26 LTS
-- pnpm 12.23.0
-- Stable Rust toolchain
-- [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/)
-
-### Run locally
-
-```sh
-git clone https://github.com/starise/Quotametro.git
-cd Quotametro
-pnpm install --frozen-lockfile
-pnpm tauri dev
-```
-
-The Rust development profile keeps source locations in backtraces. For full debugger
-information, set `CARGO_PROFILE_DEV_DEBUG=full`.
-
-On Windows x64 with the MSVC toolchain, you can use the linker bundled with Rust.
-Use a dedicated PowerShell terminal so LLD gets its own Cargo cache.
-
-```powershell
-$env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri\target\lld-dev'
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Join-Path (rustc --print sysroot) 'lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe'
-pnpm tauri dev
-```
-
-### Quality checks
-
-Run the complete verification suite:
-
-```sh
-pnpm verify
-```
-
-### Build
-
-```sh
-pnpm build:installer             # Windows
-pnpm build:linux                 # Linux
-pnpm tauri build --bundles dmg   # macOS
-```
-
-See [docs/releasing.md](docs/releasing.md) for release, updater, and optional native-signing requirements.
-
-## Contributing
-
-Bug reports, fixes, provider compatibility updates, and focused improvements are welcome.
-
-- [Open an issue](https://github.com/starise/Quotametro/issues) to report a bug or suggest an improvement.
-- [Submit a pull request](https://github.com/starise/Quotametro/pulls) to contribute a change.
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
-- Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+- [Provider guides](docs/providers/): sign-in, metrics, and troubleshooting for each provider.
+- [Contributing](CONTRIBUTING.md): development setup, checks, and the pull request workflow.
+- [Releasing](docs/releasing.md): signing setup and the release process.
+- [Security](SECURITY.md): how to report a vulnerability privately.
 
 ## License
 
