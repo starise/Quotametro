@@ -21,10 +21,17 @@ shown for these accounts.
 
 ## Sign-in and local data
 
-Sign in through the Cursor app or run `agent login`. Quotametro can read the Agent CLI login file,
-including `%APPDATA%\Cursor\auth.json` on Windows. If there is already a Cursor app session,
-Quotametro can use the newer CLI token when it belongs to the same account. The CLI renews its own
-login file.
+Sign in through the Cursor app or run `agent login`. Quotametro reads:
+
+- The Cursor app session in `Cursor/User/globalStorage/state.vscdb` (under `%APPDATA%` on Windows,
+  `~/Library/Application Support` on macOS, or `$XDG_CONFIG_HOME` or `~/.config` on Linux) or, on
+  macOS, the Cursor Keychain entries.
+- The Agent CLI login file: `%APPDATA%\Cursor\auth.json` on Windows, `~/.cursor/auth.json` on macOS,
+  and `$XDG_CONFIG_HOME/cursor/auth.json` or `~/.cursor/auth.json` on Linux.
+
+When both belong to the same account, Quotametro uses the token that expires later. It renews an
+expiring app session and saves the new token where Cursor keeps it. It never writes the CLI login
+file, which the CLI renews itself.
 
 Recent history comes from Cursor's usage export. Exported data can arrive later than live account
 usage, so spend and token totals may briefly lag behind the quota meters.
@@ -32,7 +39,8 @@ usage, so spend and token totals may briefly lag behind the quota meters.
 ## Troubleshooting
 
 - **Not logged in** — open Cursor and sign in, or run `agent login`.
-- **Session expired** — sign in again with the affected account through Cursor or `agent login`,
-  then refresh Quotametro.
+- **Session or token expired** — sign in again with the affected account through Cursor or
+  `agent login`, then refresh Quotametro.
+- **No active Cursor subscription** — the signed-in account has no plan with usage to report.
 - **Some metrics show No data** — Cursor returns different fields for different plans.
 - **History is delayed** — wait for Cursor's usage export to update, then refresh Quotametro.

@@ -8,16 +8,18 @@ Quotametro tracks account credits, balance, and spending through an OpenRouter A
 | ---------- | ------------------------------------------------------------------------------ |
 | Credits    | Lifetime spend against the total credits purchased                             |
 | Balance    | Credits purchased minus spend; negative when overspent. Needs a management key |
-| Today      | Spend reported for the current day                                             |
-| This Week  | Spend reported for the current week                                            |
-| This Month | Spend reported for the current month                                           |
+| Today      | Spend with this key in the current day                                         |
+| This Week  | Spend with this key in the current week                                        |
+| This Month | Spend with this key in the current month                                       |
 | Key Limit  | Limit assigned to the active API key, when present                             |
 
 ## Setup
 
 Add an OpenRouter API key from **Customize** in Quotametro. Saved keys are kept in the operating
-system's credential store. Quotametro can also use `OPENROUTER_API_KEY` or
-`OPENROUTER_KEY`, or read `~/.config/openrouter/key.json`; a key saved in the app takes priority.
+system's credential store. Quotametro can also read `~/.config/openrouter/key.json` or use
+`OPENROUTER_API_KEY` or `OPENROUTER_KEY`; a key saved in the app takes priority, then the file.
+
+Today, This Week, This Month and Key Limit are in the On Demand section.
 
 ## Key types
 

@@ -16,13 +16,20 @@ remaining daily value for the Weekly row.
 
 ## Sign-in and local data
 
-Sign in through the Devin app or run `devin auth login`. Quotametro checks the local credentials
-created by the Devin CLI and the signed-in state maintained by the desktop app. The correct
-platform-specific locations are selected automatically.
+Sign in through the Devin app or run `devin auth login`. Quotametro checks:
+
+- The Devin CLI's `devin/credentials.toml`: under `%LOCALAPPDATA%` on Windows or `$XDG_DATA_HOME`
+  elsewhere, and in `~/.local/share` on every platform.
+- The desktop app's `Devin/User/globalStorage/state.vscdb`: under `%APPDATA%` or `%LOCALAPPDATA%` on
+  Windows, `~/Library/Application Support` on macOS, and `$XDG_CONFIG_HOME` or `~/.config` on Linux.
+
+`QUOTAMETRO_DEVIN_CREDENTIALS_FILE` and `QUOTAMETRO_DEVIN_STATE_DB` replace these locations with a
+specific file.
 
 ## Troubleshooting
 
 - **Not logged in** — run `devin auth login` or sign in to the Devin app.
-- **Login expired** — authenticate again, then refresh Quotametro.
-- **Quota unavailable** — the signed-in account may not expose quota data.
+- **Login expired** — run `devin auth login` or sign in to the Devin app again, then refresh
+  Quotametro.
+- **Quota data is unavailable for this account** — the signed-in account does not expose quota data.
 - **Could not reach Devin** — check the connection and try another refresh.
