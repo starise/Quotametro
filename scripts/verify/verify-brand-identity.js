@@ -171,11 +171,6 @@ const LEGACY_ALLOWED = [
   },
   // The imported mark generator and SVGs keep their original contents for the parity proof.
   { prefix: 'assets/brand/reference/' },
-  // The Code of Conduct enforcement contact stays until a Quotametro address exists.
-  {
-    path: 'CODE_OF_CONDUCT.md',
-    line: `(mailto:${LEGACY_NAME.toLowerCase()}@proton.me)`,
-  },
 ];
 const allowedFile = (path) =>
   LEGACY_ALLOWED.some(
