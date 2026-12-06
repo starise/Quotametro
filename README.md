@@ -1,5 +1,10 @@
 <h1 align="center">
-  <img src="assets/openquota-icon.png" alt="OpenQuota logo" width="48" align="absmiddle">
+  <img
+    src="assets/brand/quotametro-mark-teal-compact.svg"
+    alt="OpenQuota logo"
+    width="48"
+    align="absmiddle"
+  >
   &nbsp;OpenQuota
 </h1>
 
