@@ -13,12 +13,6 @@
 </p>
 
 <p align="center">
-  <a href="CONTRIBUTING.md#project-philosophy"
-    ><img
-      src="https://img.shields.io/badge/status-actively%20maintained-brightgreen"
-      alt="Actively maintained"
-    ></a
-  >
   <a href="https://github.com/starise/Quotametro/actions/workflows/ci.yml"
     ><img
       src="https://github.com/starise/Quotametro/actions/workflows/ci.yml/badge.svg"
@@ -62,22 +56,20 @@ Quotametro brings usage data from Claude Code, Codex, Cursor, Copilot, and other
 
 ## Download
 
-Visit the [releases page](https://github.com/starise/Quotametro/releases) for available builds and release notes.
-
 | Platform    | Architecture          | Package                            |
 | :---------- | :-------------------- | :--------------------------------- |
 | **Windows** | x64 / ARM64           | NSIS installer (`.exe`)            |
 | **macOS**   | Apple Silicon / Intel | Universal DMG (`.dmg`)             |
 | **Linux**   | x64 / ARM64           | AppImage / Debian package (`.deb`) |
 
-Windows installers use the `_x64-setup.exe` or `_arm64-setup.exe` suffix. The macOS `_universal.dmg` requires macOS 11 or later. Linux builds are provided as `.AppImage` or `.deb` packages when available.
+Get them from the [releases page](https://github.com/starise/Quotametro/releases). Windows installers end in `_x64-setup.exe` or `_arm64-setup.exe`. The macOS DMG requires macOS 11 or later.
 
 ### Updates and signing
 
-Every release signs its update payloads, and Quotametro verifies that signature before installing an update. Native Windows and macOS code signing is enabled per release, and each release's notes state whether its installers are natively signed.
+Quotametro verifies the signature of every update before installing it. Native Windows and macOS code signing is enabled per release; the release notes say whether the installers are signed.
 
 > [!IMPORTANT]
-> Builds without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, you may need to approve the app in Privacy & Security. Download Quotametro builds only from the [starise/Quotametro releases page](https://github.com/starise/Quotametro/releases).
+> Installers without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, approve the app in Privacy & Security. Download Quotametro only from the [releases page](https://github.com/starise/Quotametro/releases).
 
 ## Supported providers
 
@@ -96,9 +88,7 @@ Every release signs its update payloads, and Quotametro verifies that signature 
 | [**Kimi**](docs/providers/kimi.md)               | Kimi Code session and monthly quotas                                                                                              |
 | [**MiniMax**](docs/providers/minimax.md)         | Token Plan session and weekly quotas                                                                                              |
 
-Most providers use credentials already available on your computer. OpenRouter, Z.ai, Kimi, and MiniMax require API keys, which can be added in Customize and are stored in your operating system's credential store.
-
-Codex subscription limits require a ChatGPT login and are not available in API-key-only sessions.
+Most providers reuse the sign-in of their own app or CLI. OpenRouter, Z.ai, Kimi, and MiniMax need an API key, which you add in Customize.
 
 ## Features
 
@@ -113,20 +103,14 @@ Codex subscription limits require a ChatGPT login and are not available in API-k
 
 ## Privacy
 
-Quotametro runs locally, with no required account, cloud backend, analytics, or usage telemetry of its own. It communicates with supported providers as needed to retrieve usage information. API keys configured in the app are stored in the operating system's credential store.
+Quotametro runs locally: no account, cloud backend, analytics, or telemetry. It contacts only the providers you use, to read their usage. API keys added in the app are kept in the operating system's credential store.
 
 ## Documentation
 
-- [Provider guides](docs/providers/) — sign-in sources, metrics, and troubleshooting for each provider.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, checks, builds, and the pull request workflow.
-- [docs/releasing.md](docs/releasing.md) — release, updater, and native-signing process.
-- [SECURITY.md](SECURITY.md) — private vulnerability reporting.
-
-## Contributing
-
-Bug reports, fixes, provider compatibility updates, and focused improvements are welcome.
-[Open an issue](https://github.com/starise/Quotametro/issues) to report a bug or suggest an
-improvement, and read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+- [Provider guides](docs/providers/): sign-in, metrics, and troubleshooting for each provider.
+- [Contributing](CONTRIBUTING.md): development setup, checks, and the pull request workflow.
+- [Releasing](docs/releasing.md): signing setup and the release process.
+- [Security](SECURITY.md): how to report a vulnerability privately.
 
 ## License
 

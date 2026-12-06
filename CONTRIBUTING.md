@@ -1,22 +1,15 @@
 # Contributing to Quotametro
 
-Thanks for helping improve Quotametro. Bug reports, feature ideas, documentation fixes, and focused
-pull requests are welcome.
-
-By participating, you agree to follow the project [Code of Conduct](CODE_OF_CONDUCT.md).
+Bug reports, fixes, provider compatibility updates, and focused improvements are welcome. By
+participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Project philosophy
 
-Quotametro makes AI coding subscription usage and quota limits easy to understand without
-interrupting the user's work. It aims for a clean design, fast performance, and a focused user
-experience.
-
-Work prioritizes stability: bug fixes, dependency and security updates, and compatibility with
-evolving provider APIs and services. New features are welcome when they fit that purpose, follow
-the existing architecture, and remain useful across the supported desktop platforms where
-applicable. Prefer clear, maintainable solutions over unnecessary abstractions, dependencies, or
-complexity. Keep changes small and focused; do not over-engineer. There is no fixed release
-schedule.
+Quotametro makes AI coding usage and limits easy to read without interrupting your work.
+Stability comes first: bug fixes, dependency and security updates, and keeping up with provider
+API changes. New features are welcome when they serve that purpose, fit the existing architecture,
+and work on every supported platform. Prefer the simple, maintainable solution over new
+abstractions or dependencies. There is no fixed release schedule.
 
 ## Before opening an issue
 
@@ -25,8 +18,7 @@ schedule.
 - Include your operating system, architecture, Quotametro version, and affected provider.
 - Never post credentials, access tokens, account identifiers, or unreviewed diagnostic logs.
 
-Security vulnerabilities should not be reported in a public issue. Follow
-[SECURITY.md](SECURITY.md) instead.
+Report security vulnerabilities privately, as described in [SECURITY.md](SECURITY.md).
 
 ## Development setup
 
@@ -62,7 +54,7 @@ pnpm tauri dev
 
 ### Checks
 
-Run the complete verification suite before submitting a pull request:
+Before opening a pull request, run:
 
 ```sh
 pnpm verify
@@ -81,12 +73,7 @@ pnpm build:linux                 # Linux
 pnpm tauri build --bundles dmg   # macOS
 ```
 
-See [docs/releasing.md](docs/releasing.md) for release, updater, and native-signing requirements.
-
 ## Commit messages
-
-Commit history is validated from the adoption baseline
-`bce858c9` onward; earlier commits predate the policy.
 
 - Keep each commit to one logical change. Use Conventional Commits with a
   lowercase type: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
