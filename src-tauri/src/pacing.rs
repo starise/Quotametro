@@ -94,6 +94,10 @@ pub fn project(window: &QuotaWindow, now: DateTime<Utc>) -> PaceProjection {
 }
 
 /// How much a Quota is at risk, shared by every surface that colours a Quota.
+///
+/// The macOS menu bar draws a template image, so only the coloured tray gauge on other platforms
+/// uses it.
+#[cfg(any(not(target_os = "macos"), test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum QuotaStatus {
     Healthy,
@@ -103,6 +107,7 @@ pub enum QuotaStatus {
 
 /// Derives the Quota status from the Pace projection, falling back to the usage so far when the
 /// Quota has no projection. Mirrors the dashboard meter so both surfaces agree.
+#[cfg(any(not(target_os = "macos"), test))]
 pub fn quota_status(window: &QuotaWindow, now: DateTime<Utc>) -> QuotaStatus {
     match project(window, now).severity {
         PaceSeverity::Healthy => QuotaStatus::Healthy,
