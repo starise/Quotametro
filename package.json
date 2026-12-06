@@ -16,6 +16,7 @@
     "lint": "biome ci . && eslint \"src/**/*.svelte\" \"src/**/*.svelte.ts\"",
     "format": "biome check --write --linter-enabled=false .",
     "icons": "node scripts/build-icons.js && node scripts/build-app-icons.js",
+    "demo:gif": "node scripts/demo/record.js",
     "tray:preview": "cargo test --manifest-path src-tauri/Cargo.toml --lib tray_icon::tests::write_tray_previews -- --ignored --exact --nocapture",
     "verify:versions": "node scripts/verify/verify-versions.js",
     "verify:brand": "node scripts/verify/verify-brand-identity.js",
