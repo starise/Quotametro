@@ -233,7 +233,7 @@
       border-radius: 999px;
       background: var(--tray);
       box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-      transition: transform var(--motion-spring);
+      transition: transform var(--motion-shared);
     }
 
     .total-card__body {

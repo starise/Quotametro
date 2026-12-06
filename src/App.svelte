@@ -39,7 +39,7 @@
   import Icon from './lib/Icon.svelte';
   import { createListenerRegistry } from './lib/listenerRegistry';
   import { emptyProviderCatalog, ProviderCatalogIndex } from './lib/metrics';
-  import { springMotion } from './lib/motion';
+  import { sharedMotion } from './lib/motion';
   import { horizontalPageTransition, shouldSlideBetweenScreens } from './lib/pageTransition';
   import { PANEL_MIN_HEIGHT, panelMaximumHeight } from './lib/panelSizing';
   import { desktopPlatform, shortcutLabels } from './lib/platform';
@@ -914,11 +914,11 @@
             data-screen={screen}
             in:horizontalPageTransition={{
               direction: slideDirection,
-              ...springMotion(reducedMotion || !slidePageTransition),
+              ...sharedMotion(reducedMotion || !slidePageTransition),
             }}
             out:horizontalPageTransition={{
               direction: -slideDirection,
-              ...springMotion(reducedMotion || !slidePageTransition),
+              ...sharedMotion(reducedMotion || !slidePageTransition),
             }}
           >
             {#if screen === 'dashboard'}
@@ -1721,7 +1721,7 @@
       background: color-mix(in srgb, var(--tray) 96%, transparent);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
       font-size: 10px;
-      animation: detail-in var(--motion-spring) both;
+      animation: detail-in var(--motion-shared) both;
     }
 
     .transient-pill .symbol-icon {
@@ -1767,7 +1767,7 @@
       background: var(--tray);
       box-shadow: 0 18px 55px rgba(0, 0, 0, 0.35);
       flex-direction: column;
-      animation: detail-in var(--motion-spring) both;
+      animation: detail-in var(--motion-shared) both;
     }
 
     .about-card h1 {

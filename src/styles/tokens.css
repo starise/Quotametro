@@ -35,7 +35,7 @@
     --warning-bg: #fbf3dc;
     --error: #b02a22;
     --error-bg: #fdeceb;
-    --motion-spring: 420ms cubic-bezier(0.2, 0.8, 0.2, 1);
+    --motion-shared: 360ms cubic-bezier(0.25, 1, 0.5, 1);
     --motion-switch: 180ms ease-in-out;
     color-scheme: light;
   }

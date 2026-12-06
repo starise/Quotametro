@@ -5,7 +5,7 @@
   import Icon from './Icon.svelte';
   import MetricRenderer from './MetricRenderer.svelte';
   import type { ProviderCatalogIndex } from './metrics';
-  import { reorderFlip, springMotion } from './motion';
+  import { sharedMotion } from './motion';
   import ProviderIcon from './ProviderIcon.svelte';
   import ProviderLinks from './ProviderLinks.svelte';
   import ProviderNoticeRow from './ProviderNoticeRow.svelte';
@@ -156,7 +156,7 @@
     if (demandMorphing) {
       demandMorphTimer = window.setTimeout(
         () => (demandMorphing = false),
-        springMotion(false).duration + 34,
+        sharedMotion(false).duration + 34,
       );
     }
     onContentMorph();
@@ -401,7 +401,7 @@
 {/if}
 
 {#if !settings.detectionNoticeDismissed}
-  <section class="detection-card" out:scale={{ start: 0.95, ...springMotion(reducedMotion) }}>
+  <section class="detection-card" out:scale={{ start: 0.95, ...sharedMotion(reducedMotion) }}>
     <div>
       <strong>Welcome to Quotametro</strong
       ><span
@@ -430,7 +430,7 @@
   <div
     class="provider-reorder-shell"
     class:provider-reorder-shell--content-morph={demandMorphing}
-    animate:flip={reorderFlip(reducedMotion || demandMorphing)}
+    animate:flip={sharedMotion(reducedMotion || demandMorphing)}
   >
     <!-- biome-ignore lint/a11y/useSemanticElements: Names a provider card with mixed content and controls. -->
     <section
@@ -568,7 +568,7 @@
               onStart: onReorderStart,
               onEnd: onReorderEnd,
             }}
-            animate:flip={reorderFlip(reducedMotion || demandMorphing)}
+            animate:flip={sharedMotion(reducedMotion || demandMorphing)}
             oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
           >
             <button
@@ -609,7 +609,7 @@
             />
           </button>
           {#if provider.expanded}
-            <div class="demand-metrics" transition:slide={springMotion(reducedMotion)}>
+            <div class="demand-metrics" transition:slide={sharedMotion(reducedMotion)}>
               {#each demandMetrics as metric (metric.id)}
                 <!-- biome-ignore lint/a11y/useSemanticElements: Names the draggable metric and its context menu target. -->
                 <div
@@ -629,7 +629,7 @@
                     onStart: onReorderStart,
                     onEnd: onReorderEnd,
                   }}
-                  animate:flip={reorderFlip(reducedMotion || demandMorphing)}
+                  animate:flip={sharedMotion(reducedMotion || demandMorphing)}
                   oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
                 >
                   <button

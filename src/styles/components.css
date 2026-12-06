@@ -278,7 +278,7 @@
     .metric-list {
       transition:
         background-color var(--motion-switch),
-        transform var(--motion-spring);
+        transform var(--motion-shared);
     }
 
     button:active {

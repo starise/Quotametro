@@ -3,7 +3,7 @@
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
   import type { ProviderCatalogIndex } from './metrics';
-  import { reorderFlip } from './motion';
+  import { sharedMotion } from './motion';
   import ProviderApiKeySection from './ProviderApiKeySection.svelte';
   import ProviderNameSection from './ProviderNameSection.svelte';
   import { pointerReorder } from './pointerReorder';
@@ -168,7 +168,7 @@
                 onStart: onReorderStart,
                 onEnd: onReorderEnd,
               }}
-              animate:flip={reorderFlip(reducedMotion)}
+              animate:flip={sharedMotion(reducedMotion)}
             >
               <!-- biome-ignore lint/a11y/useSemanticElements: This handle is operated by drag or Alt+Arrow, with no button activation action. -->
               <span
@@ -322,7 +322,7 @@
       background: color-mix(in srgb, var(--tray) 96%, transparent);
       box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
       font-size: 10px;
-      animation: detail-in var(--motion-spring) both;
+      animation: detail-in var(--motion-shared) both;
     }
 
     .customization-pill .symbol-icon {
@@ -331,7 +331,7 @@
 
     .customization-pill.denied {
       color: var(--warning);
-      animation: detail-in var(--motion-spring) both;
+      animation: detail-in var(--motion-shared) both;
     }
 
     .customization-pill.denied .symbol-icon {

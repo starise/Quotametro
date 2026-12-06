@@ -110,7 +110,7 @@
       0 22px 60px rgba(0, 0, 0, 0.3),
       0 2px 8px rgba(0, 0, 0, 0.14);
     backdrop-filter: blur(24px) saturate(1.18);
-    animation: rename-sheet-in var(--motion-spring) both;
+    animation: rename-sheet-in var(--motion-shared) both;
   }
 
   form {

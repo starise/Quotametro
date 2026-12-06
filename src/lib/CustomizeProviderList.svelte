@@ -3,7 +3,7 @@
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
   import type { ProviderCatalogIndex } from './metrics';
-  import { reorderFlip } from './motion';
+  import { sharedMotion } from './motion';
   import ProviderIcon from './ProviderIcon.svelte';
   import { moveReorderItem, type PointerReorderOptions, pointerReorder } from './pointerReorder';
   import type { AppSettings, ProviderLayout } from './types';
@@ -121,7 +121,7 @@
         data-reorder-group={provider.enabled ? 'customize-providers' : undefined}
         data-reorder-id={provider.enabled ? provider.id : undefined}
         use:pointerReorder={reorderOptions(provider)}
-        animate:flip={reorderFlip(reducedMotion)}
+        animate:flip={sharedMotion(reducedMotion)}
       >
         <button
           class="reorder-grip provider-reorder-trigger"
