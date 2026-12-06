@@ -16,8 +16,11 @@ Quotametro tracks Claude subscription limits and local Claude usage history.
 
 ## Sign-in and local data
 
-Sign in with Claude Code by running `claude`. Quotametro reads the credentials maintained by the
-CLI, including `CLAUDE_CONFIG_DIR` when it is set. Claude Code handles credential renewal.
+Sign in with Claude Code by running `claude`. Quotametro reads the login the CLI keeps in
+`.credentials.json` inside its configuration directory (`CLAUDE_CONFIG_DIR` when set, otherwise
+`~/.claude`) or, on macOS, in the Keychain. A `CLAUDE_CODE_OAUTH_TOKEN` environment variable is used
+for the default account when present. Claude Code handles credential renewal; Quotametro never
+changes the login.
 
 ## Rate limit resets
 
@@ -31,9 +34,10 @@ identifies itself with the Claude Code version the login last ran.
 
 ## Multiple accounts
 
-Quotametro discovers separate Claude Code logins that use custom `CLAUDE_CONFIG_DIR` homes and shows
-each account as its own card with independent limits, plan, and local usage history. Logins belonging
-to the same Claude account are combined automatically.
+Quotametro discovers separate Claude Code logins kept in custom `CLAUDE_CONFIG_DIR` homes, looking
+in hidden directories of your home folder and in `~/.config`, and shows each account as its own card
+with independent limits, plan, and local usage history. Logins belonging to the same Claude account
+are combined automatically.
 
 Account cards can be renamed from Customize or from the dashboard. If a login is removed, its card
 is hidden and returns with its previous customization when the login is detected again.
@@ -42,15 +46,18 @@ Live subscription limits currently require a Claude Code login. On macOS, Quotam
 that Claude Desktop is installed, but it does not reuse Desktop's encrypted session. Run `claude`
 and sign in once if Desktop is your only Claude login.
 
-Spend history is calculated locally from Claude usage logs. It can also include compatible Claude
-usage recorded by pi and, on macOS, Claude's local agent-mode sessions. These local records are not
-uploaded by Quotametro.
+Spend history is calculated locally from the usage logs in the `projects` folder of each Claude
+configuration directory: every entry of a comma-separated `CLAUDE_CONFIG_DIR`, or `~/.claude` and
+`$XDG_CONFIG_HOME/claude` (`~/.config/claude` by default) when it is unset. It also includes
+compatible Claude usage recorded by pi and, on macOS, Claude's local agent-mode sessions.
 
 ## Troubleshooting
 
 - **Not logged in** — run `claude`, complete sign-in, then refresh Quotametro.
 - **Claude Desktop login found** — sign in once through the Claude Code CLI.
-- **Session or token expired** — open Claude Code with the affected profile, sign in if prompted,
-  then refresh Quotametro.
+- **Open Claude Code to renew this login** — open Claude Code with the affected profile, sign in if
+  prompted, then refresh Quotametro.
+- **Claude account changed while Quotametro was running** — restart Quotametro to reconnect the
+  new account.
 - **No local history** — use Claude Code normally and check whether `CLAUDE_CONFIG_DIR` points to
   the directory containing your Claude data.

@@ -16,15 +16,15 @@ Weekly row shows **No data**.
 
 ## Sign-in and local data
 
-Sign in by running `grok login`. Quotametro reads the authentication data and usage history stored by
-the Grok CLI. `GROK_HOME` is used for sign-in, token refresh and usage history when it is set; otherwise
-Quotametro uses `~/.grok`.
-
-Spend history is estimated locally from Grok's usage log and is not uploaded by Quotametro.
+Sign in by running `grok login`. Quotametro reads `auth.json` and the usage log `logs/unified.jsonl`
+from the Grok CLI's directory: `GROK_HOME` when it is set, otherwise `~/.grok`. When the access token
+is about to expire, Quotametro renews it and writes the new token back to `auth.json`.
 
 ## Troubleshooting
 
 - **Not logged in** — run `grok login`, then refresh Quotametro.
-- **Login invalid or expired** — sign in again with the Grok CLI.
+- **Login invalid or expired** — run `grok login` again.
+- **Refreshed credentials could not be saved** — check that `auth.json` in the Grok directory is
+  writable.
 - **No local history** — use Grok normally and check the active `GROK_HOME` directory.
 - **Billing request failed** — check the connection and try another refresh.

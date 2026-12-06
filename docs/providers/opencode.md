@@ -23,18 +23,20 @@ the OpenCode data directory.
 
 Sign in to OpenCode Go or use OpenCode locally first. Quotametro reads the Go key from OpenCode's
 database after the v2 credential migration or from `auth.json` before the migration. It reads
-local session history from the same data directory. `OPENCODE_DATA_DIR` and `XDG_DATA_HOME` are
-respected when present.
+local session history from the same data directory: `OPENCODE_DATA_DIR` when set, otherwise
+`$XDG_DATA_HOME/opencode` or `~/.local/share/opencode`.
 
 Quotametro opens the same database file as OpenCode: `OPENCODE_DB` when set, either an absolute
 path or a name relative to the data directory, and `opencode.db` otherwise. Both the Go key and
 the local history come from that one database; other `opencode*.db` files in the data directory
-are ignored. An in-memory database (`:memory:`) leaves nothing to read.
+are ignored.
 
 ## Troubleshooting
 
 - **OpenCode was not detected** — sign in to OpenCode Go or complete a local OpenCode session.
-- **Login data could not be read** — sign in to OpenCode Go again.
+- **Login data could not be read, or is invalid or expired** — sign in to OpenCode Go again.
+- **OpenCode Go subscription required** — the signed-in account has no OpenCode Go plan; local
+  history is still shown.
 - **Data directory could not be read** — check the configured data directory and its permissions.
 - **Local usage unavailable** — check that the OpenCode data directory and database are readable,
   then refresh.

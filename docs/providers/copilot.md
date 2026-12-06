@@ -19,9 +19,15 @@ organization.
 
 ## Sign-in and local data
 
-Quotametro first looks for credentials left by Copilot integrations, then checks GitHub CLI
-authentication. Signing in to Copilot in a supported editor is usually enough. You can also run
-`gh auth login`.
+Signing in to Copilot in a supported editor is usually enough. You can also run `gh auth login`.
+Quotametro uses the first token it finds, in this order:
+
+1. Editor Copilot sign-ins in `apps.json` or `hosts.json` under `$XDG_CONFIG_HOME/github-copilot` or
+   `~/.config/github-copilot`.
+2. GitHub CLI's `hosts.yml` in `GH_CONFIG_DIR` when set, otherwise `$XDG_CONFIG_HOME/gh`,
+   `%APPDATA%\GitHub CLI` on Windows, or `~/.config/gh`.
+3. The output of `gh auth token`.
+4. On macOS, the GitHub CLI entry in the Keychain.
 
 Organization billing metrics require a GitHub token with access to the relevant organization's
 billing information. These values describe the organization, not an individual seat.
@@ -29,7 +35,9 @@ billing information. These values describe the organization, not an individual s
 ## Troubleshooting
 
 - **Sign in to GitHub Copilot** — sign in through your editor or run `gh auth login`.
-- **Token invalid or expired** — authenticate again with GitHub.
+- **GitHub token is invalid or expired** — run `gh auth login` again.
+- **Copilot usage data is unavailable for this account** — the account has no Copilot access that
+  GitHub reports usage for.
 - **Some metrics show No data** — the account or plan may not expose those quota fields.
 - **Organization metrics are missing** — confirm that the signed-in account can view organization
   billing.
