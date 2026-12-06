@@ -1,5 +1,8 @@
+use chrono::{DateTime, Utc};
 use tauri::{image::Image, AppHandle};
 
+#[cfg(any(not(target_os = "macos"), test))]
+use crate::pacing::{quota_status, QuotaStatus};
 #[cfg(not(target_os = "macos"))]
 use crate::tray_icon;
 use crate::{
@@ -31,7 +34,7 @@ struct TrayGroup {
 struct TrayGauge {
     display_fraction: f64,
     #[cfg(any(not(target_os = "macos"), test))]
-    remaining_fraction: f64,
+    status: QuotaStatus,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -57,7 +60,7 @@ pub fn update(
     let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let groups = resolved_groups(state, settings, registry);
+    let groups = resolved_groups(state, settings, registry, Utc::now());
     let tooltip = if groups.is_empty() {
         "OpenQuota".to_owned()
     } else {
@@ -81,7 +84,7 @@ pub fn update(
     #[cfg(not(target_os = "macos"))]
     {
         let icon = primary_gauge(&groups)
-            .map(|gauge| tray_icon::render_gauge(gauge.display_fraction, gauge.remaining_fraction))
+            .map(|gauge| tray_icon::render_gauge(gauge.display_fraction, gauge.status))
             .unwrap_or_else(mark_icon);
         if tray.set_icon(Some(icon)).is_err() {
             crate::app_warn!("tray", "tray icon update failed");
@@ -204,6 +207,7 @@ fn resolved_groups(
     state: &UsageViewState,
     settings: &AppSettings,
     registry: &ProviderRegistry,
+    now: DateTime<Utc>,
 ) -> Vec<TrayGroup> {
     settings
         .providers
@@ -222,7 +226,7 @@ fn resolved_groups(
                 .filter_map(|metric| {
                     let metric_definition = registry.metric(&metric.id)?;
                     let mut resolved =
-                        tray_metric(metric_definition, snapshot, settings.usage_display)?;
+                        tray_metric(metric_definition, snapshot, settings.usage_display, now)?;
                     resolved.detail = format!(
                         "{} {}",
                         settings.provider_display_name(definition),
@@ -244,14 +248,19 @@ fn tray_metric(
     definition: &MetricDefinition,
     snapshot: &ProviderSnapshot,
     display: UsageDisplay,
+    now: DateTime<Utc>,
 ) -> Option<TrayMetric> {
     let tray = definition.tray.as_ref()?;
+    #[cfg(all(target_os = "macos", not(test)))]
+    let _ = now;
     let quota = |id: &str| {
         snapshot
             .quotas
             .iter()
             .find(|quota| quota.id == id)
             .map(|quota| {
+                #[cfg(any(not(target_os = "macos"), test))]
+                let status = quota_status(quota, now);
                 if quota.format == QuotaFormat::Count {
                     if let (Some(used), Some(limit)) = (quota.used_value, quota.limit_value) {
                         let used_fraction = (limit > 0.0).then(|| (used / limit).clamp(0.0, 1.0));
@@ -273,7 +282,7 @@ fn tray_metric(
                                     UsageDisplay::Left => 1.0 - used_fraction,
                                 },
                                 #[cfg(any(not(target_os = "macos"), test))]
-                                remaining_fraction: 1.0 - used_fraction,
+                                status,
                             }),
                         };
                     }
@@ -294,7 +303,7 @@ fn tray_metric(
                     gauge: Some(TrayGauge {
                         display_fraction,
                         #[cfg(any(not(target_os = "macos"), test))]
-                        remaining_fraction: 1.0 - used_fraction,
+                        status,
                     }),
                 }
             })
@@ -439,7 +448,7 @@ fn mark_icon() -> Image<'static> {
 mod tests {
     use std::collections::HashSet;
 
-    use chrono::Utc;
+    use chrono::{Duration, TimeZone, Utc};
 
     use crate::{
         models::{
@@ -455,7 +464,7 @@ mod tests {
         bar_fractions, format_tokens, mac_menu_bar_presentation, primary_gauge, resolved_groups,
         text_groups, MacMenuBarIcon, MacMenuBarPresentation, TrayGauge, TrayGroup, TrayMetric,
     };
-    use crate::service::UsageViewState;
+    use crate::{pacing::QuotaStatus, service::UsageViewState};
 
     #[test]
     fn negative_dollar_values_put_the_sign_before_the_currency_symbol() {
@@ -544,7 +553,7 @@ mod tests {
                 detail: String::new(),
                 gauge: Some(TrayGauge {
                     display_fraction: 0.75,
-                    remaining_fraction: 0.75,
+                    status: QuotaStatus::Healthy,
                 }),
             }],
         }];
@@ -601,7 +610,7 @@ mod tests {
             detail: String::new(),
             gauge: Some(TrayGauge {
                 display_fraction: value / 100.0,
-                remaining_fraction: value / 100.0,
+                status: QuotaStatus::Healthy,
             }),
         };
         let groups = vec![
@@ -682,6 +691,7 @@ mod tests {
             &state,
             &default_settings(&catalog, &HashSet::from(["codex".to_owned()])),
             &catalog,
+            Utc::now(),
         );
         assert_eq!(groups.len(), 1);
         assert_eq!(groups[0].provider_id, "codex");
@@ -699,23 +709,23 @@ mod tests {
             groups[0].metrics[0].gauge,
             Some(TrayGauge {
                 display_fraction: 0.75,
-                remaining_fraction: 0.75,
+                status: QuotaStatus::Healthy,
             })
         );
 
         let mut dashboard_hidden = default_settings(&catalog, &HashSet::from(["codex".to_owned()]));
         dashboard_hidden.providers[0].metrics[0].enabled = false;
-        let hidden_groups = resolved_groups(&state, &dashboard_hidden, &catalog);
+        let hidden_groups = resolved_groups(&state, &dashboard_hidden, &catalog, Utc::now());
         assert_eq!(hidden_groups[0].metrics[0].value, "75%");
 
         let mut used_settings = default_settings(&catalog, &HashSet::from(["codex".to_owned()]));
         used_settings.usage_display = crate::models::UsageDisplay::Used;
-        let used_groups = resolved_groups(&state, &used_settings, &catalog);
+        let used_groups = resolved_groups(&state, &used_settings, &catalog, Utc::now());
         assert_eq!(
             used_groups[0].metrics[0].gauge,
             Some(TrayGauge {
                 display_fraction: 0.25,
-                remaining_fraction: 0.75,
+                status: QuotaStatus::Healthy,
             })
         );
         assert_eq!(used_groups[0].metrics[0].value, "25%");
@@ -752,10 +762,20 @@ mod tests {
         let catalog = ProviderRegistry::from_definitions(vec![cursor::definition()]).unwrap();
         let definition = catalog.metric("cursor.requests").unwrap();
 
-        let left =
-            super::tray_metric(definition, &snapshot, crate::models::UsageDisplay::Left).unwrap();
-        let used =
-            super::tray_metric(definition, &snapshot, crate::models::UsageDisplay::Used).unwrap();
+        let left = super::tray_metric(
+            definition,
+            &snapshot,
+            crate::models::UsageDisplay::Left,
+            Utc::now(),
+        )
+        .unwrap();
+        let used = super::tray_metric(
+            definition,
+            &snapshot,
+            crate::models::UsageDisplay::Used,
+            Utc::now(),
+        )
+        .unwrap();
 
         assert_eq!(left.value, "75");
         assert_eq!(left.detail, "Requests 75 searches left");
@@ -765,15 +785,98 @@ mod tests {
             left.gauge,
             Some(TrayGauge {
                 display_fraction: 0.75,
-                remaining_fraction: 0.75,
+                status: QuotaStatus::Healthy,
             })
         );
         assert_eq!(
             used.gauge,
             Some(TrayGauge {
                 display_fraction: 0.25,
-                remaining_fraction: 0.75,
+                status: QuotaStatus::Healthy,
             })
+        );
+    }
+
+    fn session_quota(used_percent: f64, resets_in: Option<Duration>) -> QuotaWindow {
+        let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        QuotaWindow {
+            id: "session".into(),
+            label: "Session".into(),
+            used_percent,
+            resets_at: resets_in.map(|delay| now + delay),
+            period_seconds: 18_000,
+            format: crate::models::QuotaFormat::Percent,
+            used_value: None,
+            limit_value: None,
+            unit: None,
+            estimated: false,
+            source_note: None,
+            currency: None,
+        }
+    }
+
+    fn session_status(quota: QuotaWindow) -> Option<QuotaStatus> {
+        let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        let snapshot = ProviderSnapshot {
+            provider_id: "codex".into(),
+            plan: None,
+            quotas: vec![quota],
+            value_metrics: Vec::new(),
+            status_metrics: Vec::new(),
+            notices: Vec::new(),
+            usage: UsageHistory::default(),
+            warnings: Vec::new(),
+            refreshed_at: now,
+        };
+        let catalog = ProviderRegistry::from_definitions(vec![codex::definition()]).unwrap();
+        let definition = catalog.metric("codex.session").unwrap();
+        super::tray_metric(
+            definition,
+            &snapshot,
+            crate::models::UsageDisplay::Left,
+            now,
+        )?
+        .gauge
+        .map(|gauge| gauge.status)
+    }
+
+    #[test]
+    fn a_quota_on_pace_to_run_out_before_reset_is_critical_while_most_remains() {
+        // 30% used a fifth of the way into the window projects to 150% at reset.
+        let status = session_status(session_quota(30.0, Some(Duration::seconds(14_400))));
+        assert_eq!(status, Some(QuotaStatus::Critical));
+    }
+
+    #[test]
+    fn quota_status_follows_the_pace_projection_in_the_tray() {
+        let halfway = Some(Duration::seconds(9_000));
+        assert_eq!(
+            session_status(session_quota(30.0, halfway)),
+            Some(QuotaStatus::Healthy)
+        );
+        assert_eq!(
+            session_status(session_quota(46.0, halfway)),
+            Some(QuotaStatus::Caution)
+        );
+        assert_eq!(
+            session_status(session_quota(100.0, halfway)),
+            Some(QuotaStatus::Critical)
+        );
+    }
+
+    #[test]
+    fn a_quota_without_a_pace_projection_takes_its_status_from_usage_so_far() {
+        assert_eq!(
+            session_status(session_quota(79.0, None)),
+            Some(QuotaStatus::Healthy)
+        );
+        assert_eq!(
+            session_status(session_quota(80.0, None)),
+            Some(QuotaStatus::Caution)
+        );
+        assert_eq!(
+            session_status(session_quota(90.0, None)),
+            Some(QuotaStatus::Critical)
         );
     }
 
@@ -781,7 +884,9 @@ mod tests {
     fn pinned_metrics_without_a_snapshot_do_not_leave_placeholder_content() {
         let catalog = ProviderRegistry::from_definitions(vec![codex::definition()]).unwrap();
         let settings = default_settings(&catalog, &HashSet::from(["codex".to_owned()]));
-        assert!(resolved_groups(&UsageViewState::default(), &settings, &catalog).is_empty());
+        assert!(
+            resolved_groups(&UsageViewState::default(), &settings, &catalog, Utc::now()).is_empty()
+        );
     }
 
     #[test]
@@ -806,7 +911,7 @@ mod tests {
                     detail: "Session 40% left".into(),
                     gauge: Some(TrayGauge {
                         display_fraction: 0.4,
-                        remaining_fraction: 0.4,
+                        status: QuotaStatus::Healthy,
                     }),
                 },
                 TrayMetric {
@@ -814,7 +919,7 @@ mod tests {
                     detail: "Weekly 80% left".into(),
                     gauge: Some(TrayGauge {
                         display_fraction: 0.8,
-                        remaining_fraction: 0.8,
+                        status: QuotaStatus::Healthy,
                     }),
                 },
             ],
@@ -823,7 +928,7 @@ mod tests {
             primary_gauge(&groups),
             Some(TrayGauge {
                 display_fraction: 0.4,
-                remaining_fraction: 0.4,
+                status: QuotaStatus::Healthy,
             })
         );
     }
@@ -867,6 +972,7 @@ mod tests {
             catalog.metric("codex.credits").unwrap(),
             &snapshot,
             crate::models::UsageDisplay::Left,
+            Utc::now(),
         )
         .unwrap();
         assert_eq!(metric.value, "$33 · 821 credits");
@@ -903,8 +1009,13 @@ mod tests {
             "E",
         );
 
-        let metric =
-            super::tray_metric(&definition, &snapshot, crate::models::UsageDisplay::Left).unwrap();
+        let metric = super::tray_metric(
+            &definition,
+            &snapshot,
+            crate::models::UsageDisplay::Left,
+            Utc::now(),
+        )
+        .unwrap();
 
         assert_eq!(metric.value, "2500 cap");
         assert_eq!(metric.detail, "Extra Usage 2500 cap");

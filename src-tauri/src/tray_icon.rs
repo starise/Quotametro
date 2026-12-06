@@ -6,6 +6,8 @@ use svgtypes::{PathParser, PathSegment};
 use tauri::image::Image;
 use tiny_skia::{FillRule, Mask, Paint, Path, PathBuilder, Pixmap, Transform};
 
+use crate::pacing::QuotaStatus;
+
 const SOURCE: &str = include_str!("../../assets/openquota-tray.svg");
 const SOURCE_SIZE: f32 = 24.0;
 const ICON_SIZE: u32 = 32;
@@ -21,8 +23,6 @@ const TRACK_COLOR: Rgba = (142, 142, 147, 150);
 const HEALTHY_COLOR: Rgba = (22, 137, 239, 255);
 const CAUTION_COLOR: Rgba = (240, 195, 60, 255);
 const CRITICAL_COLOR: Rgba = (227, 72, 63, 255);
-const CRITICAL_THRESHOLD: f64 = 0.2;
-const HEALTHY_THRESHOLD: f64 = 0.6;
 
 struct GaugePaths {
     track: Vec<Path>,
@@ -31,15 +31,11 @@ struct GaugePaths {
 }
 
 #[cfg(not(target_os = "macos"))]
-pub(crate) fn render_gauge(display_fraction: f64, remaining_fraction: f64) -> Image<'static> {
-    Image::new_owned(
-        render_rgba(display_fraction, remaining_fraction),
-        ICON_SIZE,
-        ICON_SIZE,
-    )
+pub(crate) fn render_gauge(display_fraction: f64, status: QuotaStatus) -> Image<'static> {
+    Image::new_owned(render_rgba(display_fraction, status), ICON_SIZE, ICON_SIZE)
 }
 
-fn render_rgba(display_fraction: f64, remaining_fraction: f64) -> Vec<u8> {
+fn render_rgba(display_fraction: f64, status: QuotaStatus) -> Vec<u8> {
     let paths = gauge_paths();
     let mut pixmap = Pixmap::new(ICON_SIZE, ICON_SIZE).expect("tray icon dimensions are valid");
     let transform = Transform::from_scale(
@@ -48,7 +44,7 @@ fn render_rgba(display_fraction: f64, remaining_fraction: f64) -> Vec<u8> {
     );
 
     let display_fraction = sanitized_fraction(display_fraction);
-    let quota_color = quota_color(remaining_fraction);
+    let quota_color = status_color(status);
     draw_paths(&mut pixmap, &paths.track, TRACK_COLOR, transform);
     if display_fraction >= 1.0 {
         draw_paths(&mut pixmap, &paths.fill, quota_color, transform);
@@ -128,14 +124,11 @@ fn sanitized_fraction(fraction: f64) -> f64 {
     }
 }
 
-fn quota_color(remaining_fraction: f64) -> Rgba {
-    let remaining = sanitized_fraction(remaining_fraction);
-    if remaining >= HEALTHY_THRESHOLD {
-        HEALTHY_COLOR
-    } else if remaining > CRITICAL_THRESHOLD {
-        CAUTION_COLOR
-    } else {
-        CRITICAL_COLOR
+fn status_color(status: QuotaStatus) -> Rgba {
+    match status {
+        QuotaStatus::Healthy => HEALTHY_COLOR,
+        QuotaStatus::Caution => CAUTION_COLOR,
+        QuotaStatus::Critical => CRITICAL_COLOR,
     }
 }
 
@@ -232,9 +225,10 @@ fn parse_path_data(data: &str) -> Result<Path, String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        gauge_paths, quota_color, render_rgba, sanitized_fraction, sweep_mask, CAUTION_COLOR,
+        gauge_paths, render_rgba, sanitized_fraction, status_color, sweep_mask, CAUTION_COLOR,
         CRITICAL_COLOR, HEALTHY_COLOR, ICON_SIZE, SEGMENT_COUNT,
     };
+    use crate::pacing::QuotaStatus;
 
     #[test]
     fn bundled_svg_exposes_the_expected_geometry() {
@@ -270,31 +264,27 @@ mod tests {
     }
 
     #[test]
-    fn remaining_quota_uses_three_status_colors() {
-        assert_eq!(quota_color(f64::NAN), CRITICAL_COLOR);
-        assert_eq!(quota_color(0.0), CRITICAL_COLOR);
-        assert_eq!(quota_color(0.2), CRITICAL_COLOR);
-        assert_eq!(quota_color(0.21), CAUTION_COLOR);
-        assert_eq!(quota_color(0.59), CAUTION_COLOR);
-        assert_eq!(quota_color(0.6), HEALTHY_COLOR);
-        assert_eq!(quota_color(1.0), HEALTHY_COLOR);
+    fn each_quota_status_has_its_own_color() {
+        assert_eq!(status_color(QuotaStatus::Healthy), HEALTHY_COLOR);
+        assert_eq!(status_color(QuotaStatus::Caution), CAUTION_COLOR);
+        assert_eq!(status_color(QuotaStatus::Critical), CRITICAL_COLOR);
     }
 
     #[test]
     fn renderer_produces_a_transparent_owned_rgba_icon() {
-        let rgba = render_rgba(0.5, 0.5);
+        let rgba = render_rgba(0.5, QuotaStatus::Caution);
         assert_eq!(rgba.len(), (ICON_SIZE * ICON_SIZE * 4) as usize);
         assert_eq!(&rgba[..4], &[0, 0, 0, 0]);
         assert!(rgba.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
     }
 
     #[test]
-    fn renderer_uses_display_fraction_for_fill_and_remaining_fraction_for_color() {
-        let empty = render_rgba(0.0, 1.0);
-        let quarter = render_rgba(0.25, 1.0);
-        let half = render_rgba(0.5, 1.0);
-        let full = render_rgba(1.0, 1.0);
-        let depleted = render_rgba(1.0, 0.0);
+    fn renderer_uses_display_fraction_for_fill_and_quota_status_for_color() {
+        let empty = render_rgba(0.0, QuotaStatus::Healthy);
+        let quarter = render_rgba(0.25, QuotaStatus::Healthy);
+        let half = render_rgba(0.5, QuotaStatus::Healthy);
+        let full = render_rgba(1.0, QuotaStatus::Healthy);
+        let critical = render_rgba(1.0, QuotaStatus::Critical);
         let alpha_weight = |rgba: &[u8]| {
             rgba.as_chunks::<4>()
                 .0
@@ -320,6 +310,8 @@ mod tests {
         assert!(alpha_weight(&quarter) < alpha_weight(&half));
         assert!(alpha_weight(&half) < alpha_weight(&full));
         assert!(blue_pixels(&full) > 0);
-        assert!(red_pixels(&depleted) > 0);
+        assert_eq!(red_pixels(&full), 0);
+        assert!(red_pixels(&critical) > 0);
+        assert_eq!(blue_pixels(&critical), 0);
     }
 }
