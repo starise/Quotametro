@@ -66,10 +66,10 @@ Get them from the [releases page](https://github.com/starise/Quotametro/releases
 
 ### Updates and signing
 
-Quotametro verifies the signature of every update before installing it. Native Windows and macOS code signing is enabled per release; the release notes say whether the installers are signed.
+Quotametro verifies the signature of every update before installing it. The Windows and macOS installers are not code-signed yet.
 
 > [!IMPORTANT]
-> Installers without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, approve the app in Privacy & Security. Download Quotametro only from the [releases page](https://github.com/starise/Quotametro/releases).
+> Unsigned installers may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, approve the app in Privacy & Security. Download Quotametro only from the [releases page](https://github.com/starise/Quotametro/releases).
 
 ## Supported providers
 
@@ -109,7 +109,7 @@ Quotametro runs locally: no account, cloud backend, analytics, or telemetry. It 
 
 - [Provider guides](docs/providers/): sign-in, metrics, and troubleshooting for each provider.
 - [Contributing](CONTRIBUTING.md): development setup, checks, and the pull request workflow.
-- [Releasing](docs/releasing.md): signing setup and the release process.
+- [Releasing](docs/releasing.md): how a release is cut and published.
 - [Security](SECURITY.md): how to report a vulnerability privately.
 
 ## License
