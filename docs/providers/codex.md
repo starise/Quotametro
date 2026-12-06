@@ -29,8 +29,8 @@ changes it. Logins kept in the encrypted Codex secrets storage, which Codex uses
 Windows by default, cannot be read; use file storage instead.
 
 Spend history is calculated locally from the `sessions` and `archived_sessions` logs in `CODEX_HOME`
-(each entry when it is a comma-separated list) or `~/.codex`. Compatible
-Codex usage recorded by pi can also be included. Quotametro does not upload these local records.
+(each entry when it is a comma-separated list) or `~/.codex`. It also includes compatible Codex
+usage recorded by pi.
 
 ## Troubleshooting
 

@@ -1,7 +1,6 @@
 # Kimi
 
-Quotametro tracks the Session (rolling five-hour) and Monthly quotas of a Kimi Code membership. It
-also keeps the legacy Weekly metric when Kimi includes that pool in the response.
+Quotametro tracks the quotas of a Kimi Code membership.
 
 ## What it tracks
 
@@ -11,18 +10,15 @@ also keeps the legacy Weekly metric when Kimi includes that pool in the response
 | Monthly | Usage remaining in the monthly total pool              |
 | Weekly  | Legacy rolling 7-day pool, when Kimi reports the value |
 
-Weekly is in the On Demand section. Older Kimi responses may still include it; newer responses that
-omit it do not produce a Weekly quota.
+Weekly is in the On Demand section.
 
 ## Setup
 
 Create a Kimi Code API key in the [Kimi Code Console](https://www.kimi.com/code/console), then add
-it in **Customize** in Quotametro. Saved keys are stored in the operating system's credential store.
-Quotametro also reads `~/.config/quotametro/kimi.json` or `KIMI_API_KEY`; a key saved in the app
+it in **Customize**. Quotametro also reads `~/.config/quotametro/kimi.json` or `KIMI_API_KEY`; a key saved in the app
 takes priority, then the file.
 
-This provider uses the Kimi Code endpoint, `/coding/v1/usages`. Kimi Code keys are not
-interchangeable with Kimi Open Platform keys.
+Kimi Open Platform keys do not work: use a Kimi Code key.
 
 Both international and mainland China accounts are supported without any setting. Quotametro tries
 the international host (`api.kimi.ai`) first and, if it rejects the key, retries once on the China

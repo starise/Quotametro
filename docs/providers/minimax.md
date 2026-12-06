@@ -15,12 +15,11 @@ Session.
 ## Setup
 
 Create or view the Token Plan subscription key in the [MiniMax global console](https://platform.minimax.io/console/plan),
-then add it in **Customize** in Quotametro. Saved keys are stored in the operating system's credential
-store. Quotametro also reads `~/.config/quotametro/minimax.json` or `MINIMAX_API_KEY`; a key saved
+then add it in **Customize**. Quotametro also reads `~/.config/quotametro/minimax.json` or `MINIMAX_API_KEY`; a key saved
 in the app takes priority, then the file.
 
-This provider uses MiniMax's global endpoint, `https://www.minimax.io/v1/token_plan/remains`. Use a
-key from the global console; keys from the mainland China platform are a separate account system.
+Use a key from the global console: keys from the mainland China platform belong to a separate
+account system and do not work.
 
 ## Troubleshooting
 

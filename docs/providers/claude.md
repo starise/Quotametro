@@ -48,9 +48,8 @@ and sign in once if Desktop is your only Claude login.
 
 Spend history is calculated locally from the usage logs in the `projects` folder of each Claude
 configuration directory: every entry of a comma-separated `CLAUDE_CONFIG_DIR`, or `~/.claude` and
-`$XDG_CONFIG_HOME/claude` (`~/.config/claude` by default) when it is unset. It can also include compatible Claude
-usage recorded by pi and, on macOS, Claude's local agent-mode sessions. These local records are not
-uploaded by Quotametro.
+`$XDG_CONFIG_HOME/claude` (`~/.config/claude` by default) when it is unset. It also includes
+compatible Claude usage recorded by pi and, on macOS, Claude's local agent-mode sessions.
 
 ## Troubleshooting
 

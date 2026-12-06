@@ -20,8 +20,6 @@ Sign in by running `grok login`. Quotametro reads `auth.json` and the usage log 
 from the Grok CLI's directory: `GROK_HOME` when it is set, otherwise `~/.grok`. When the access token
 is about to expire, Quotametro renews it and writes the new token back to `auth.json`.
 
-Spend history is estimated locally from Grok's usage log and is not uploaded by Quotametro.
-
 ## Troubleshooting
 
 - **Not logged in** — run `grok login`, then refresh Quotametro.

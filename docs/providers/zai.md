@@ -14,8 +14,7 @@ MCP is in the On Demand section.
 
 ## Setup
 
-Add a Z.ai API key from **Customize** in Quotametro. Saved keys are kept in the operating system's
-credential store. Quotametro also reads `~/.config/quotametro/zai.json` or
+Add a Z.ai API key in **Customize**. Quotametro also reads `~/.config/quotametro/zai.json` or
 `~/.config/zai/key.json`, then `ZAI_API_KEY` or `GLM_API_KEY`; a key saved in the app takes
 priority, then the files.
 
