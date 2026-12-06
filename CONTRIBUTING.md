@@ -1,7 +1,6 @@
 # Contributing to Quotametro
 
-Bug reports, fixes, provider compatibility updates, and focused improvements are welcome. By
-participating, you agree to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Bug reports, fixes, provider compatibility updates, and focused improvements are welcome.
 
 ## Project philosophy
 
