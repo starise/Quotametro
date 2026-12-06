@@ -7,13 +7,16 @@ By participating, you agree to follow the project [Code of Conduct](CODE_OF_COND
 
 ## Project philosophy
 
-Quotametro aims for clean design, fast performance, and a focused user experience. Its purpose is
-simple: make AI coding subscription usage and quota limits easy to understand without interrupting
-the user's work.
+Quotametro makes AI coding subscription usage and quota limits easy to understand without
+interrupting the user's work. It aims for a clean design, fast performance, and a focused user
+experience.
 
-New features should fit that purpose, follow the existing architecture, and remain useful across the
-supported desktop platforms where applicable. Prefer clear, maintainable solutions over unnecessary
-abstractions, dependencies, or complexity. Keep changes small and focused; do not over-engineer.
+Work prioritizes stability: bug fixes, dependency and security updates, and compatibility with
+evolving provider APIs and services. New features are welcome when they fit that purpose, follow
+the existing architecture, and remain useful across the supported desktop platforms where
+applicable. Prefer clear, maintainable solutions over unnecessary abstractions, dependencies, or
+complexity. Keep changes small and focused; do not over-engineer. There is no fixed release
+schedule.
 
 ## Before opening an issue
 
@@ -27,28 +30,58 @@ Security vulnerabilities should not be reported in a public issue. Follow
 
 ## Development setup
 
-You need Node.js 26 LTS, pnpm 12.23.0, stable Rust, and the
-[Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+### Requirements
+
+- Node.js 26 LTS
+- pnpm 12.23.0
+- Stable Rust toolchain with `clippy` and `rustfmt`
+- [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/)
+
+[`mise.toml`](mise.toml) pins these tools if you use [mise](https://mise.jdx.dev/).
+
+### Run locally
 
 ```sh
+git clone https://github.com/starise/Quotametro.git
+cd Quotametro
 pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-Run the complete quality checks before submitting a pull request:
+The Rust development profile keeps source locations in backtraces. For full debugger
+information, set `CARGO_PROFILE_DEV_DEBUG=full`.
+
+On Windows x64 with the MSVC toolchain, you can use the linker bundled with Rust.
+Use a dedicated PowerShell terminal so LLD gets its own Cargo cache.
+
+```powershell
+$env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri\target\lld-dev'
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Join-Path (rustc --print sysroot) 'lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe'
+pnpm tauri dev
+```
+
+### Checks
+
+Run the complete verification suite before submitting a pull request:
 
 ```sh
 pnpm verify
 ```
 
-## Pull requests
+It runs `pnpm verify:frontend` (version, brand, contract, and icon checks, lint, type checks, unit
+tests, and the frontend build) and `pnpm verify:rust` (format, Clippy, and Rust tests). Run
+`pnpm test:e2e` when you change browser interactions such as keyboard navigation, focus, or drag
+and drop.
 
-- Keep each pull request focused on one change.
-- Explain the problem and the chosen solution.
-- Add or update tests when behavior changes.
-- Include screenshots for visible interface changes.
-- Keep platform-specific behavior working on Windows, macOS, and Linux where applicable.
-- Do not include unrelated formatting, generated build output, credentials, or local configuration.
+### Build
+
+```sh
+pnpm build:installer             # Windows
+pnpm build:linux                 # Linux
+pnpm tauri build --bundles dmg   # macOS
+```
+
+See [docs/releasing.md](docs/releasing.md) for release, updater, and native-signing requirements.
 
 ## Commit messages
 
@@ -78,6 +111,12 @@ branch from the up-to-date default branch.
 
 Keep each pull request to one focused change. Independent pull requests
 proceed in parallel. A dependent one starts after the one it needs lands.
+
+- Explain the problem and the chosen solution.
+- Add or update tests when behavior changes.
+- Include screenshots for visible interface changes.
+- Keep platform-specific behavior working on Windows, macOS, and Linux where applicable.
+- Do not include unrelated formatting, generated build output, credentials, or local configuration.
 
 Squash-merge pull requests. Title each with a commit header that summarizes
 the branch, using the type of its most significant change and `!` when any

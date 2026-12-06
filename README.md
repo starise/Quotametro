@@ -10,11 +10,10 @@
 
 <p align="center">
   <strong>Track usage and limits across your AI coding tools.</strong><br>
-  <em>Maintenance-first. Stability-focused.</em><br>
 </p>
 
 <p align="center">
-  <a href="#project-philosophy"
+  <a href="CONTRIBUTING.md#project-philosophy"
     ><img
       src="https://img.shields.io/badge/status-actively%20maintained-brightgreen"
       alt="Actively maintained"
@@ -75,10 +74,10 @@ Windows installers use the `_x64-setup.exe` or `_arm64-setup.exe` suffix. The ma
 
 ### Updates and signing
 
-Quotametro supports automatic updates using cryptographically signed update payloads. Updater signatures are independent of native operating-system package signing. Check the release notes for updater availability and native-signing status.
+Every release signs its update payloads, and Quotametro verifies that signature before installing an update. Native Windows and macOS code signing is enabled per release, and each release's notes state whether its installers are natively signed.
 
 > [!IMPORTANT]
-> Releases without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, manual approval may be required in Privacy & Security. Download Quotametro builds only from the [starise/Quotametro releases page](https://github.com/starise/Quotametro/releases).
+> Builds without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, you may need to approve the app in Privacy & Security. Download Quotametro builds only from the [starise/Quotametro releases page](https://github.com/starise/Quotametro/releases).
 
 ## Supported providers
 
@@ -116,78 +115,18 @@ Codex subscription limits require a ChatGPT login and are not available in API-k
 
 Quotametro runs locally, with no required account, cloud backend, analytics, or usage telemetry of its own. It communicates with supported providers as needed to retrieve usage information. API keys configured in the app are stored in the operating system's credential store.
 
-## Project philosophy
+## Documentation
 
-**Keep Quotametro useful, reliable, and up to date.**
-
-The goal of this independent continuation is to preserve the original application's simplicity and functionality while maintaining compatibility with an evolving ecosystem of AI coding tools.
-
-Development prioritizes:
-
-- Bug fixes and stability improvements.
-- Dependency and security updates.
-- Compatibility with evolving provider APIs and services.
-- Small, meaningful quality-of-life improvements.
-- Preservation of the original user experience whenever practical.
-
-New features are welcome when they provide clear value without introducing unnecessary complexity or long-term maintenance costs. There is no commitment to a fixed release schedule.
-
-## Development
-
-### Requirements
-
-- Node.js 26 LTS
-- pnpm 12.23.0
-- Stable Rust toolchain
-- [Tauri 2 platform prerequisites](https://v2.tauri.app/start/prerequisites/)
-
-### Run locally
-
-```sh
-git clone https://github.com/starise/Quotametro.git
-cd Quotametro
-pnpm install --frozen-lockfile
-pnpm tauri dev
-```
-
-The Rust development profile keeps source locations in backtraces. For full debugger
-information, set `CARGO_PROFILE_DEV_DEBUG=full`.
-
-On Windows x64 with the MSVC toolchain, you can use the linker bundled with Rust.
-Use a dedicated PowerShell terminal so LLD gets its own Cargo cache.
-
-```powershell
-$env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri\target\lld-dev'
-$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Join-Path (rustc --print sysroot) 'lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe'
-pnpm tauri dev
-```
-
-### Quality checks
-
-Run the complete verification suite:
-
-```sh
-pnpm verify
-```
-
-### Build
-
-```sh
-pnpm build:installer             # Windows
-pnpm build:linux                 # Linux
-pnpm tauri build --bundles dmg   # macOS
-```
-
-See [docs/releasing.md](docs/releasing.md) for release, updater, and optional native-signing requirements.
+- [Provider guides](docs/providers/) — sign-in sources, metrics, and troubleshooting for each provider.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, checks, builds, and the pull request workflow.
+- [docs/releasing.md](docs/releasing.md) — release, updater, and native-signing process.
+- [SECURITY.md](SECURITY.md) — private vulnerability reporting.
 
 ## Contributing
 
 Bug reports, fixes, provider compatibility updates, and focused improvements are welcome.
-
-- [Open an issue](https://github.com/starise/Quotametro/issues) to report a bug or suggest an improvement.
-- [Submit a pull request](https://github.com/starise/Quotametro/pulls) to contribute a change.
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
-- Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
+[Open an issue](https://github.com/starise/Quotametro/issues) to report a bug or suggest an
+improvement, and read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## License
 
