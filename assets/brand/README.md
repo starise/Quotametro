@@ -2,6 +2,9 @@
 
 Every icon asset derives from one parametric generator. Do not edit the generated files by hand.
 
+The generated files depict the Quotametro logo and are not covered by the MIT license. See
+[TRADEMARKS.md](../../TRADEMARKS.md).
+
 ## Regenerate
 
 ```sh
