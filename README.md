@@ -189,6 +189,11 @@ Bug reports, fixes, provider compatibility updates, and focused improvements are
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
 - Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
 
+## License
+
+The source code is available under the [MIT license](LICENSE). The Quotametro name and logo are
+not covered by it: see [TRADEMARKS.md](TRADEMARKS.md) for how you can use them.
+
 ---
 
 <p align="center">

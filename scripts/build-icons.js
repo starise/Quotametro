@@ -1,6 +1,6 @@
 // Generates the Quotametro mark and tray SVGs from shared parameters.
-// Node port of assets/brand/reference/quotametro-build-icons.py: the geometry,
-// number formatting and document layout match the reference path for path.
+// Node port of the vector study's Python generator. Its output matched the reference path for
+// path when it was ported (see PR #22), so the approved geometry is unchanged.
 // Usage: node scripts/build-icons.js [OUTPUT_DIR]  (default: assets/brand)
 // pnpm icons runs this with the default directory, then derives the bundle icons.
 import fs from 'node:fs';
@@ -8,8 +8,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const TEAL = '#00968F';
-export const DARK = '#17191E';
-export const LIGHT = '#F5F6F8';
 const TRACK_GREY = '#8E8E93';
 
 const R = 100.0;
@@ -166,24 +164,16 @@ function traySvg(shapes) {
   );
 }
 
-const VARIANTS = [
-  ['quotametro-mark', DARK],
-  ['quotametro-mark-light', LIGHT],
-  ['quotametro-mark-teal', TEAL],
-];
-
 /** Returns every generated SVG as a map from file name to file contents. */
 export function generateIcons() {
-  const files = new Map();
-  for (const profile of Object.keys(PROFILES)) {
-    const shapes = geometry(profile);
-    const suffix = profile === 'master' ? '' : `-${profile}`;
-    for (const [name, color] of VARIANTS) {
-      files.set(`${name}${suffix}.svg`, markSvg(shapes, color));
-    }
-    files.set(`quotametro-tray-${profile}.svg`, traySvg(shapes));
-  }
-  return files;
+  return new Map([
+    // Bundle icons from 128 px.
+    ['quotametro-mark-teal.svg', markSvg(geometry('master'), TEAL)],
+    // Bundle icons up to 64 px and the in-app mark.
+    ['quotametro-mark-teal-compact.svg', markSvg(geometry('compact'), TEAL)],
+    // Tray gauge and macOS menu bar template.
+    ['quotametro-tray-micro.svg', traySvg(geometry('micro'))],
+  ]);
 }
 
 export const DEFAULT_OUTPUT_DIR = fileURLToPath(new URL('../assets/brand/', import.meta.url));
