@@ -61,7 +61,7 @@
         remaining <= 48 * 60 * 60 * 1000
           ? 'critical'
           : remaining <= 7 * 24 * 60 * 60 * 1000
-            ? 'warning'
+            ? 'caution'
             : 'normal';
       const relative = formatReset(expiry, now, 'countdown', timeFormat).replace(
         /^Resets(?: in)?\s*/,
@@ -325,7 +325,7 @@
       padding: 7px 8px;
       border-radius: 7px;
       color: var(--text);
-      background: color-mix(in srgb, var(--meter-fill) 16%, transparent);
+      background: color-mix(in srgb, var(--accent) 16%, transparent);
       font-size: 10px;
     }
 
@@ -429,7 +429,7 @@
 
     .reset-confirm .reset-confirm-primary {
       color: white;
-      background: var(--meter-fill);
+      background: var(--accent);
       font-weight: 600;
     }
 
@@ -468,15 +468,15 @@
       place-items: center;
       border-radius: 50%;
       color: white;
-      background: var(--meter-fill);
+      background: var(--meter-healthy);
       font-size: 11px;
       font-weight: 600;
       line-height: 1;
     }
 
-    .reset-node--warning {
+    .reset-node--caution {
       color: #171719;
-      background: var(--meter-warning);
+      background: var(--meter-caution);
     }
 
     .reset-node--critical {

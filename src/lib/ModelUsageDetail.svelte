@@ -159,7 +159,7 @@
       display: block;
       height: 100%;
       border-radius: inherit;
-      background: var(--meter-fill);
+      background: var(--accent);
     }
 
     .model-usage-detail > p {

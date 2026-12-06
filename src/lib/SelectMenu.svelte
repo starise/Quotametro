@@ -260,7 +260,7 @@
     }
 
     .select-menu__trigger:focus-visible {
-      outline: 2px solid color-mix(in srgb, var(--meter-fill) 55%, transparent);
+      outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
       outline-offset: 1px;
     }
 
@@ -319,7 +319,7 @@
     .select-menu__list button:focus-visible {
       outline: none;
       color: #ffffff;
-      background: var(--meter-fill);
+      background: var(--accent);
     }
 
     .select-menu__list button.active {

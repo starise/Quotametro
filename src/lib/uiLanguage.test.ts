@@ -6,10 +6,116 @@ import customizeDetail from './CustomizeProviderDetail.svelte?raw';
 import customizeList from './CustomizeProviderList.svelte?raw';
 import dashboard from './Dashboard.svelte?raw';
 import providerNameSection from './ProviderNameSection.svelte?raw';
+import quotaMetric from './QuotaMetric.svelte?raw';
+import resetCreditsDetail from './ResetCreditsDetail.svelte?raw';
 import settings from './SettingsScreen.svelte?raw';
+import shareCard from './shareCard.ts?raw';
 import { coLocatedComponentCss } from './uiStyleSources';
+import valueMetric from './ValueMetric.svelte?raw';
 
 const css = `${tokensCss}\n${layoutCss}\n${sharedComponentCss}\n${coLocatedComponentCss}`;
+
+type Appearance = 'light' | 'dark';
+
+interface ThemeBlock {
+  name: string;
+  appearance: Appearance;
+  tokens: string;
+}
+
+const themeBlocks: ThemeBlock[] = [
+  { name: 'light', appearance: 'light', tokens: tokenBlock(/@layer tokens\s*{\s*:root\s*{/) },
+  {
+    name: 'dark',
+    appearance: 'dark',
+    tokens: tokenBlock(/@media \(prefers-color-scheme: dark\)\s*{\s*:root\s*{/),
+  },
+  {
+    name: 'explicit light',
+    appearance: 'light',
+    tokens: tokenBlock(/:root\[data-theme='light'\]\s*{/),
+  },
+  {
+    name: 'explicit dark',
+    appearance: 'dark',
+    tokens: tokenBlock(/:root\[data-theme='dark'\]\s*{/),
+  },
+];
+
+const quotaStatusPalette: Record<Appearance, Record<string, string>> = {
+  light: {
+    '--meter-healthy': '#00968f',
+    '--meter-caution': '#af8500',
+    '--meter-critical': '#e4544b',
+  },
+  dark: {
+    '--meter-healthy': '#00968f',
+    '--meter-caution': '#c09313',
+    '--meter-critical': '#e4544b',
+  },
+};
+
+const providerPalette: Record<Appearance, Record<string, string>> = {
+  light: {
+    '--provider': '#10a37f',
+    '--provider-cursor': '#13120a',
+    '--provider-grok': '#8e8e93',
+    '--provider-opencode': '#6e6e73',
+    '--provider-zai': '#2d2d2d',
+  },
+  dark: {
+    '--provider': '#19c39a',
+    '--provider-cursor': '#f5f5f7',
+    '--provider-grok': '#98989d',
+    '--provider-opencode': '#aeaeb2',
+    '--provider-zai': '#d1d1d6',
+  },
+};
+
+const appearanceIndependentProviderPalette: Record<string, string> = {
+  '--provider-codex': '#10a37f',
+  '--provider-claude': '#de7356',
+  '--provider-antigravity': '#4285f4',
+  '--provider-copilot': '#a855f7',
+  '--provider-openrouter': '#6467f2',
+};
+
+function tokenBlock(opening: RegExp): string {
+  const match = opening.exec(tokensCss);
+  if (!match) throw new Error(`Missing token block ${opening}`);
+  const start = match.index + match[0].length;
+  return tokensCss.slice(start, tokensCss.indexOf('}', start));
+}
+
+function token(block: string, name: string): string {
+  const match = new RegExp(`(?:^|\\s)${name}:\\s*([^;]+);`).exec(block);
+  if (!match) throw new Error(`Missing ${name}`);
+  return match[1].trim();
+}
+
+function rgb(hex: string): number[] {
+  const digits = /^#([0-9a-f]{6})$/i.exec(hex)?.[1];
+  if (!digits) throw new Error(`Expected a hex colour, got ${hex}`);
+  return [0, 2, 4].map((offset) => Number.parseInt(digits.slice(offset, offset + 2), 16));
+}
+
+function luminance(color: number[]): number {
+  const [red, green, blue] = color.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
+function contrast(foreground: number[], background: number[]): number {
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+/** Mirrors `color-mix(in srgb, <color> <percent>%, <base>)`. */
+function mix(color: number[], percent: number, base: number[]): number[] {
+  return color.map((channel, index) => (channel * percent + base[index] * (100 - percent)) / 100);
+}
 
 describe('native UI language contract', () => {
   it('uses the platform system font and reference type sizes', () => {
@@ -104,5 +210,79 @@ describe('native UI language contract', () => {
       /\.context-menu button:not\(:disabled\):hover,[\s\S]*background: var\(--button-hover\);/,
     );
     expect(sharedComponentCss).not.toContain('.context-menu button:hover');
+  });
+});
+
+describe('Quotametro colour contract', () => {
+  it('finds the token blocks for both appearances and their explicit overrides', () => {
+    expect(themeBlocks.map(({ name }) => name)).toEqual([
+      'light',
+      'dark',
+      'explicit light',
+      'explicit dark',
+    ]);
+  });
+
+  it.each(themeBlocks)('uses the palette for each Quota status in the $name theme', (theme) => {
+    for (const [name, value] of Object.entries(quotaStatusPalette[theme.appearance])) {
+      expect(token(theme.tokens, name)).toBe(value);
+    }
+  });
+
+  it.each(themeBlocks)('uses Quotametro Teal as the brand accent in the $name theme', (theme) => {
+    expect(token(theme.tokens, '--accent')).toBe('#00968f');
+  });
+
+  it.each(themeBlocks.filter(({ appearance }) => appearance === 'light'))(
+    'draws brand text in a darker teal that reaches AA contrast in the $name theme',
+    (theme) => {
+      const accentText = token(theme.tokens, '--accent-text');
+      const tray = rgb(token(theme.tokens, '--tray'));
+      const card = mix(rgb(token(theme.tokens, '--text')), 5, tray);
+      expect(accentText).toBe('#007a74');
+      expect(contrast(rgb(accentText), tray)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(rgb(accentText), card)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  it.each(themeBlocks)('keeps notice text readable on its tint in the $name theme', (theme) => {
+    for (const tone of ['warning', 'error']) {
+      const text = rgb(token(theme.tokens, `--${tone}`));
+      const background = rgb(token(theme.tokens, `--${tone}-bg`));
+      expect(contrast(text, background)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('keeps notice colours distinct from the meter colours', () => {
+    for (const theme of themeBlocks) {
+      const meterColours = Object.values(quotaStatusPalette[theme.appearance]);
+      expect(meterColours).not.toContain(token(theme.tokens, '--warning'));
+      expect(meterColours).not.toContain(token(theme.tokens, '--error'));
+    }
+  });
+
+  it.each(themeBlocks)('keeps provider brand colours unchanged in the $name theme', (theme) => {
+    for (const [name, value] of Object.entries(providerPalette[theme.appearance])) {
+      expect(token(theme.tokens, name)).toBe(value);
+    }
+  });
+
+  it('keeps provider brand colours shared by both appearances unchanged', () => {
+    for (const [name, value] of Object.entries(appearanceIndependentProviderPalette)) {
+      expect(token(themeBlocks[0].tokens, name)).toBe(value);
+    }
+    for (const theme of themeBlocks.slice(1)) {
+      for (const name of Object.keys(appearanceIndependentProviderPalette)) {
+        expect(theme.tokens).not.toContain(`${name}:`);
+      }
+    }
+  });
+
+  it('names no Quota status or meter token "warning"', () => {
+    expect(css).not.toMatch(/--meter-warning|--meter-fill|meter--warning/);
+    for (const meterCode of [quotaMetric, shareCard, valueMetric, resetCreditsDetail]) {
+      expect(meterCode).toContain("'caution'");
+      expect(meterCode).not.toContain("'warning'");
+    }
   });
 });

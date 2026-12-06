@@ -264,7 +264,7 @@
     }
 
     .pin-button.pinned {
-      color: var(--meter-fill);
+      color: var(--accent-text);
     }
 
     .metric-section {

@@ -62,7 +62,7 @@ export type ShareRow =
       reading: string;
       trailing: string;
       fillPercent: number;
-      severity: 'normal' | 'warning' | 'critical';
+      severity: 'normal' | 'caution' | 'critical';
       paceLabel: string | null;
     }
   | { kind: 'text'; label: string; value: string; condensed: boolean }
@@ -74,8 +74,9 @@ interface SharePalette {
   text: string;
   secondary: string;
   track: string;
-  fill: string;
-  warning: string;
+  accent: string;
+  healthy: string;
+  caution: string;
   critical: string;
   provider: (id: string) => string;
 }
@@ -351,11 +352,11 @@ function quotaShareRow(quota: QuotaWindow, settings: AppSettings, now: number): 
     pace.severity === 'spent' || pace.severity === 'runningOut'
       ? 'critical'
       : pace.severity === 'close'
-        ? 'warning'
+        ? 'caution'
         : used >= 90
           ? 'critical'
           : used >= 80
-            ? 'warning'
+            ? 'caution'
             : 'normal';
   const paceLabel =
     pace.severity === 'spent'
@@ -422,8 +423,9 @@ function canvasPalette(): SharePalette {
     text: value('--text'),
     secondary: value('--secondary'),
     track: value('--meter-track'),
-    fill: value('--meter-fill'),
-    warning: value('--meter-warning'),
+    accent: value('--accent'),
+    healthy: value('--meter-healthy'),
+    caution: value('--meter-caution'),
     critical: value('--meter-critical'),
     provider: (id: string) => value(`--provider-${providerFamily(id)}`) || value('--provider'),
   };
@@ -494,9 +496,9 @@ function drawShareRow(
       const fill =
         row.severity === 'critical'
           ? palette.critical
-          : row.severity === 'warning'
-            ? palette.warning
-            : palette.fill;
+          : row.severity === 'caution'
+            ? palette.caution
+            : palette.healthy;
       drawRoundedRect(context, left, top + 31, fillWidth, 5, Math.min(3, fillWidth / 2), fill);
     }
     context.fillStyle = palette.text;
@@ -550,7 +552,7 @@ function drawTrend(
       barWidth,
       barHeight,
       Math.min(1, barWidth / 2),
-      palette.fill,
+      palette.accent,
     );
   });
 }
