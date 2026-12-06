@@ -317,7 +317,7 @@
           ]),
         ),
       };
-      settingsError = 'OpenQuota could not start a provider refresh.';
+      settingsError = 'Quotametro could not start a provider refresh.';
     }
   }
   async function refreshProvider(providerId: string) {
@@ -611,7 +611,7 @@
         // upstream support is still unavailable.
         await getCurrentWindow().startResizeDragging(edge === 'top' ? 'North' : 'South');
       } catch {
-        settingsError = 'OpenQuota panel resize could not be started.';
+        settingsError = 'Quotametro panel resize could not be started.';
       } finally {
         await lockPanelResizeAxis().catch(() => undefined);
         updatePanelHeightMode();
@@ -627,7 +627,7 @@
     event.preventDefault();
     void getCurrentWindow()
       .startDragging()
-      .catch(() => (settingsError = 'OpenQuota window could not be moved.'));
+      .catch(() => (settingsError = 'Quotametro window could not be moved.'));
   }
   async function changePanelHeightMode(mode: PanelHeightMode, adjustment?: number) {
     if (!('__TAURI_INTERNALS__' in window)) return;
@@ -643,8 +643,8 @@
       if (request !== panelHeightModeRequest) return;
       settingsError =
         adjustment === undefined
-          ? 'OpenQuota could not change the panel height mode.'
-          : 'OpenQuota panel height could not be adjusted.';
+          ? 'Quotametro could not change the panel height mode.'
+          : 'Quotametro panel height could not be adjusted.';
       updatePanelHeightMode();
     }
   }
@@ -760,7 +760,7 @@
     document.addEventListener('keydown', handleKeydown);
     const clock = window.setInterval(() => (now = Date.now()), 30_000);
     const listeners = createListenerRegistry(() => {
-      settingsError ??= 'OpenQuota event bridge is unavailable.';
+      settingsError ??= 'Quotametro event bridge is unavailable.';
     });
     listeners.add(onUsageState((state) => (viewState = state)));
     listeners.add(
@@ -789,7 +789,7 @@
         settingsController.setState(state.settings);
         automaticUpdatesReady = true;
       })
-      .catch(() => (settingsError = 'OpenQuota backend is unavailable.'));
+      .catch(() => (settingsError = 'Quotametro backend is unavailable.'));
     return () => {
       document.removeEventListener('keydown', handleKeydown);
       window.clearInterval(clock);
@@ -835,7 +835,7 @@
   class="popover"
   class:popover--floating={floatingWindow}
   class:popover--macos={floatingWindow && platform === 'macos'}
-  aria-label="OpenQuota usage dashboard"
+  aria-label="Quotametro usage dashboard"
   oncontextmenu={(event) => event.preventDefault()}
 >
   <p id="reorder-instructions" class="sr-only">
@@ -849,15 +849,15 @@
   {/if}
   {#if floatingWindow}
     <!-- biome-ignore lint/a11y/useSemanticElements: Names the window controls as a group without form semantics. -->
-    <div class="floating-chrome" role="group" aria-label="OpenQuota window controls">
+    <div class="floating-chrome" role="group" aria-label="Quotametro window controls">
       <div class="floating-chrome__drag">
         <QuotametroMark size={14} />
-        <span>OpenQuota</span>
+        <span>Quotametro</span>
       </div>
       <button
         class="floating-chrome__close"
         type="button"
-        aria-label={settingsState?.trayAvailable ? 'Hide OpenQuota' : 'Close OpenQuota'}
+        aria-label={settingsState?.trayAvailable ? 'Hide Quotametro' : 'Close Quotametro'}
         onclick={closeMainWindow}
       >
         <Icon name="close" size={12} strokeWidth={2.1} />
@@ -1003,7 +1003,7 @@
           disabled={anyRefreshing}
           aria-label="Refresh all provider usage"
         >
-          <span>OpenQuota {appVersion}</span
+          <span>Quotametro {appVersion}</span
           ><small>{anyRefreshing ? 'Updating…' : nextUpdateLabel(lastFullRefresh, now)}</small>
         </button>
         {#if screen === 'dashboard'}
@@ -1077,15 +1077,15 @@
                 </button>
                 <hr>
                 <button class="menu-item" type="button" onclick={() => runOption(openAbout)}>
-                  <Icon name="about" /><span>About OpenQuota</span>
+                  <Icon name="about" /><span>About Quotametro</span>
                 </button>
                 <button
                   class="menu-item menu-item--danger"
                   type="button"
-                  aria-label="Quit OpenQuota"
+                  aria-label="Quit Quotametro"
                   onclick={() => runOption(quitApp)}
                 >
-                  <Icon name="power" /><span>Quit OpenQuota</span><kbd>{shortcuts.quit}</kbd>
+                  <Icon name="power" /><span>Quit Quotametro</span><kbd>{shortcuts.quit}</kbd>
                 </button>
               </div>
             </details>
@@ -1138,7 +1138,7 @@
           role="dialog"
           tabindex="-1"
           aria-modal="true"
-          aria-label="About OpenQuota"
+          aria-label="About Quotametro"
           onkeydown={handleAboutKeydown}
         >
           <button
@@ -1151,7 +1151,7 @@
             <Icon name="close" size={11} strokeWidth={2.3} />
           </button>
           <QuotametroMark size={44} />
-          <h1>OpenQuota</h1>
+          <h1>Quotametro</h1>
           <p>Version {appVersion}</p>
           <small>Private, local usage monitoring for your AI coding tools.</small>
         </div>
@@ -1162,7 +1162,7 @@
       {#if settingsError}
         <div class="notice notice--blocking" role="alert">{settingsError}</div>
       {:else}
-        <p class="empty-row">Loading OpenQuota…</p>
+        <p class="empty-row">Loading Quotametro…</p>
       {/if}
     </div>
   {/if}

@@ -132,7 +132,7 @@ pub fn read_owned_password(service: &str, account: &str) -> Result<Option<Vec<u8
 
 #[cfg(target_os = "windows")]
 pub fn write_generic_password(_service: &str, _account: &str, _value: &[u8]) -> Result<(), String> {
-    Err("OpenQuota does not overwrite credentials owned by another Windows application.".into())
+    Err("Quotametro does not overwrite credentials owned by another Windows application.".into())
 }
 
 #[cfg(target_os = "windows")]

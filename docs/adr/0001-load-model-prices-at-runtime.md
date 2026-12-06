@@ -1,8 +1,8 @@
 # Load model prices at runtime
 
-OpenQuota will fetch the LiteLLM and models.dev catalogs in the background and keep a local cache
+Quotametro will fetch the LiteLLM and models.dev catalogs in the background and keep a local cache
 because provider quotas and token usage can be shown without those prices. The curated supplement
-ships with the app and receives updates from `starise/OpenQuota`. To preserve spend estimates when
+ships with the app and receives updates from `starise/Quotametro`. To preserve spend estimates when
 a catalog drops a model, keep its last known rate and use it after current exact prices and before
 approximate matches.
 

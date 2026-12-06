@@ -64,8 +64,11 @@ Not every conflict represents a Code of Conduct violation, and this Code of Cond
 encouraged behaviors and norms that can help avoid conflicts and minimize harm.
 
 When an incident does occur, it is important to report it promptly. To report a possible violation,
-email [openquota@proton.me](mailto:openquota@proton.me). Reports will be handled as confidentially as
-possible.
+[open an issue](https://github.com/starise/Quotametro/issues/new) in the Quotametro repository. If
+the report involves sensitive details, leave them out of the issue and ask the maintainers for a
+private channel, or report the content to GitHub with its
+[report abuse](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam)
+option. Reports will be handled as confidentially as possible.
 
 Project maintainers take reports of violations seriously and will make every effort to respond in a
 timely manner. They will investigate all reports of Code of Conduct violations, reviewing messages,

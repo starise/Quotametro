@@ -352,7 +352,7 @@ impl SettingsService {
         let mut current = self
             .settings
             .write()
-            .map_err(|_| "OpenQuota settings are temporarily unavailable.".to_owned())?;
+            .map_err(|_| "Quotametro settings are temporarily unavailable.".to_owned())?;
         if expected_settings_revision
             .is_some_and(|revision| revision != self.settings_revision.load(Ordering::SeqCst))
         {
@@ -368,13 +368,13 @@ impl SettingsService {
             .map(|provider| provider.id.clone())
             .collect::<HashSet<_>>();
         let persisted_accounts = persisted_account_provider_ids(&self.storage)
-            .map_err(|_| "OpenQuota account settings could not be loaded.".to_owned())?;
+            .map_err(|_| "Quotametro account settings could not be loaded.".to_owned())?;
         normalize_with_persisted_accounts(&self.registry, settings, &detected, &persisted_accounts);
         if expected_account_revision != Some(self.account_revision.load(Ordering::SeqCst)) {
             let active_provider_ids = self
                 .active_account_identities
                 .read()
-                .map_err(|_| "OpenQuota account names are temporarily unavailable.".to_owned())?
+                .map_err(|_| "Quotametro account names are temporarily unavailable.".to_owned())?
                 .keys()
                 .cloned()
                 .collect::<Vec<_>>();
@@ -391,10 +391,10 @@ impl SettingsService {
         } else {
             self.active_account_name_updates(settings)
         }
-        .map_err(|_| "OpenQuota account names could not be saved.".to_owned())?;
+        .map_err(|_| "Quotametro account names could not be saved.".to_owned())?;
         self.storage
             .save_settings_with_account_updates(settings, &account_updates)
-            .map_err(|_| "OpenQuota settings could not be saved.".to_owned())?;
+            .map_err(|_| "Quotametro settings could not be saved.".to_owned())?;
         let enablement_changed = enabled_provider_set(settings) != enabled_before;
         current.clone_from(settings);
         if enablement_changed {
@@ -448,7 +448,7 @@ impl SettingsService {
         let mut current = self
             .settings
             .write()
-            .map_err(|_| "OpenQuota settings are temporarily unavailable.".to_owned())?;
+            .map_err(|_| "Quotametro settings are temporarily unavailable.".to_owned())?;
         let enabled_before = enabled_provider_set(&current);
         let detected_before = detected_provider_set(&current);
         let credential_revision_matches =
@@ -469,7 +469,7 @@ impl SettingsService {
             }
         }
         let persisted_accounts = persisted_account_provider_ids(&self.storage)
-            .map_err(|_| "OpenQuota account settings could not be loaded.".to_owned())?;
+            .map_err(|_| "Quotametro account settings could not be loaded.".to_owned())?;
         normalize_with_persisted_accounts(
             &self.registry,
             &mut next,
@@ -515,7 +515,7 @@ impl SettingsService {
 
         self.storage
             .save_settings(&next)
-            .map_err(|_| "OpenQuota settings could not be saved.".to_owned())?;
+            .map_err(|_| "Quotametro settings could not be saved.".to_owned())?;
         let newly_enabled_provider_ids = next
             .providers
             .iter()
@@ -588,7 +588,7 @@ impl SettingsService {
         let mut current = self
             .settings
             .write()
-            .map_err(|_| "OpenQuota settings are temporarily unavailable.".to_owned())?;
+            .map_err(|_| "Quotametro settings are temporarily unavailable.".to_owned())?;
         let enabled_before = enabled_provider_set(&current);
         let mut next = current.clone();
         let provider = next
@@ -602,7 +602,7 @@ impl SettingsService {
         }
         self.storage
             .save_settings(&next)
-            .map_err(|_| "OpenQuota settings could not be saved.".to_owned())?;
+            .map_err(|_| "Quotametro settings could not be saved.".to_owned())?;
         current.clone_from(&next);
         if enabled_provider_set(&next) != enabled_before {
             self.enablement_revision.fetch_add(1, Ordering::SeqCst);

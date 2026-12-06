@@ -1,6 +1,6 @@
 # OpenCode
 
-OpenQuota combines OpenCode Go quota information with usage recorded by local OpenCode sessions.
+Quotametro combines OpenCode Go quota information with usage recorded by local OpenCode sessions.
 
 ## What it tracks
 
@@ -21,12 +21,12 @@ the OpenCode data directory.
 
 ## Sign-in and local data
 
-Sign in to OpenCode Go or use OpenCode locally first. OpenQuota reads the Go key from OpenCode's
+Sign in to OpenCode Go or use OpenCode locally first. Quotametro reads the Go key from OpenCode's
 database after the v2 credential migration or from `auth.json` before the migration. It reads
 local session history from the same data directory. `OPENCODE_DATA_DIR` and `XDG_DATA_HOME` are
 respected when present.
 
-OpenQuota opens the same database file as OpenCode: `OPENCODE_DB` when set, either an absolute
+Quotametro opens the same database file as OpenCode: `OPENCODE_DB` when set, either an absolute
 path or a name relative to the data directory, and `opencode.db` otherwise. Both the Go key and
 the local history come from that one database; other `opencode*.db` files in the data directory
 are ignored. An in-memory database (`:memory:`) leaves nothing to read.

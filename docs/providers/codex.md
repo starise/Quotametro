@@ -1,6 +1,6 @@
 # Codex
 
-OpenQuota tracks Codex subscription limits and usage recorded by the Codex CLI.
+Quotametro tracks Codex subscription limits and usage recorded by the Codex CLI.
 
 ## What it tracks
 
@@ -17,23 +17,23 @@ OpenQuota tracks Codex subscription limits and usage recorded by the Codex CLI.
 
 ## Sign-in and local data
 
-Sign in with the Codex CLI by running `codex` and choosing your ChatGPT account. OpenQuota reads the
+Sign in with the Codex CLI by running `codex` and choosing your ChatGPT account. Quotametro reads the
 same authentication data and respects `CODEX_HOME` when it is set. API-key-only sessions can produce
 local usage history, but they cannot provide ChatGPT subscription limits.
 
-When `cli_auth_credentials_store` in the Codex `config.toml` is `keyring` or `auto`, OpenQuota also
+When `cli_auth_credentials_store` in the Codex `config.toml` is `keyring` or `auto`, Quotametro also
 reads the login Codex keeps for that `CODEX_HOME` in the macOS Keychain, Windows Credential Manager,
-or Linux Secret Service. macOS may ask you to allow access. OpenQuota only reads this entry and never
+or Linux Secret Service. macOS may ask you to allow access. Quotametro only reads this entry and never
 changes it. Logins kept in the encrypted Codex secrets storage, which Codex uses for keyring mode on
 Windows by default, cannot be read; use file storage instead.
 
 Spend history is calculated locally from the Codex `sessions` and `archived_sessions` logs. Compatible
-Codex usage recorded by pi can also be included. OpenQuota does not upload these local records.
+Codex usage recorded by pi can also be included. Quotametro does not upload these local records.
 
 ## Troubleshooting
 
-- **Not logged in** — run `codex`, sign in with ChatGPT, then refresh OpenQuota.
+- **Not logged in** — run `codex`, sign in with ChatGPT, then refresh Quotametro.
 - **Subscription usage unavailable** — replace an API-key-only login with a ChatGPT login.
-- **Session expired or revoked** — open Codex to renew the login, then refresh OpenQuota.
+- **Session expired or revoked** — open Codex to renew the login, then refresh Quotametro.
   If Codex asks you to sign in again, complete sign-in there. Codex manages renewal of the shared login.
 - **No local history** — check the active Codex data directory and the value of `CODEX_HOME`.

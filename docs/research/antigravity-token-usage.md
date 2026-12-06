@@ -83,7 +83,7 @@ OpenUsage removed local spend tracking in the
 uses signed-in Google API quota data. The historical scanner remains a reference
 for reading the local SQLite format.
 
-## OpenQuota integration
+## Quotametro integration
 
 The [SQLite reader](../../src-tauri/src/providers/antigravity/local_usage.rs)
 checks the CLI, desktop and IDE conversation directories. It reads committed
@@ -113,7 +113,7 @@ dollar amount derived from model rates would be estimated spend. Google
 describes included personal-plan quota and overage credits separately in
 [Plans](https://antigravity.google/docs/plans?hl=en).
 
-The Windows CLI format was verified with `agy 1.5.18`. A live OpenQuota
+The Windows CLI format was verified with `agy 1.5.18`. A live Quotametro
 provider refresh returned three quota windows and 295,001 tokens across the
 local CLI databases. The token total matched the independent transcript
 sum.
@@ -124,5 +124,5 @@ conversation files. Both held legacy `.pb` files. The IDE's `chat` command
 opened the IDE and produced a `.done` marker without a conversation
 database. Windows UI automation was unavailable, which prevented a fresh
 desktop conversation and confirmation of the IDE prompt in its UI.
-OpenQuota does not read `.pb` files or JSONL transcripts. Remote sessions,
+Quotametro does not read `.pb` files or JSONL transcripts. Remote sessions,
 separate subagent stores and other model families remain unverified.

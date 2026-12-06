@@ -154,13 +154,13 @@ pub enum ClaudeError {
         "Claude Desktop login found, but its macOS-only encrypted session cannot be reused safely. Run `claude` in a terminal and sign in once."
     )]
     DesktopAppOnly,
-    #[error("Open Claude Code to renew this login, then refresh OpenQuota.")]
+    #[error("Open Claude Code to renew this login, then refresh Quotametro.")]
     TokenExpired,
     #[error("Claude OAuth settings contain an invalid URL.")]
     InvalidOAuthUrl,
     #[error("Claude login changed during refresh. Refresh again.")]
     CredentialsChanged,
-    #[error("The Claude account changed while OpenQuota was running. Restart OpenQuota to reconnect it safely.")]
+    #[error("The Claude account changed while Quotametro was running. Restart Quotametro to reconnect it safely.")]
     AccountChanged,
     #[error("Claude usage request failed (HTTP {0}).")]
     RequestFailed(u16),
