@@ -84,9 +84,8 @@ Release tags have the form `vMAJOR.MINOR.PATCH` with no leading zeros and no suf
    the `[package]` section of `src-tauri/Cargo.toml`, then refresh `src-tauri/Cargo.lock` (for
    example with `cargo check --manifest-path src-tauri/Cargo.toml`), because the Rust checks run
    with `--locked`. `pnpm verify:versions` fails when the three versions differ.
-2. **Update the changelog.** Add the release's user-facing changes to `CHANGELOG.md`.
-3. **Merge to `main`** through a pull request, with `pnpm verify` passing.
-4. **Tag the merged commit on `main` and push the tag:**
+2. **Merge to `main`** through a pull request, with `pnpm verify` passing.
+3. **Tag the merged commit on `main` and push the tag:**
 
    ```sh
    git tag v0.2.0
@@ -102,7 +101,8 @@ The workflow then:
    the application version (`scripts/verify/verify-versions.js <tag>`); that the signing policy and
    credentials are consistent; and that `pnpm verify` passes.
 2. **Creates a draft release** titled `Quotametro <version>`, with GitHub-generated notes below a
-   fixed introduction. If a draft for the tag already exists, it reuses it; if a published release
+   fixed introduction. The notes list the pull requests merged since the previous release by
+   title, so the Conventional Commits PR titles are the changelog; there is no `CHANGELOG.md`. If a draft for the tag already exists, it reuses it; if a published release
    exists, it stops.
 3. **Builds and smoke-tests** each package and uploads it with its updater signature to the draft:
 
