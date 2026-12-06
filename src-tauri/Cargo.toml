@@ -54,13 +54,14 @@ security-framework = "3.7"
 # Match the interface types returned by Tauri's raw WebView2 handle.
 webview2-com = "0.39"
 windows = "0.62"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials", "Win32_System_Registry", "Win32_UI_WindowsAndMessaging"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "5.1", default-features = false, features = ["rt-async-io-crypto-rust"] }
 zbus = "5.13"
 
 [dev-dependencies]
+tiny-skia = { version = "0.12", default-features = false, features = ["png-format", "simd", "std"] }
 fontdue = { version = "0.9.3", default-features = false, features = ["std"] }
 
 [target.'cfg(windows)'.dev-dependencies]

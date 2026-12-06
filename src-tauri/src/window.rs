@@ -826,6 +826,19 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
                         apply_panel_surface_for_theme(&webview, ThemePreference::System, *theme);
                 }
             }
+            // The tray gauge picks its Caution colour from the system bar appearance.
+            #[cfg(not(target_os = "macos"))]
+            if let (Some(service), Some(settings)) = (
+                app.try_state::<Arc<crate::service::ProviderService>>(),
+                app.try_state::<Arc<SettingsService>>(),
+            ) {
+                crate::tray_presentation::update(
+                    app,
+                    &service.state(),
+                    &settings.get(),
+                    settings.registry(),
+                );
+            }
         }
         WindowEvent::Focused(false)
             if !window

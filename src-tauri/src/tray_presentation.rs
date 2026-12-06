@@ -3,7 +3,6 @@ use tauri::{image::Image, AppHandle};
 
 #[cfg(any(not(target_os = "macos"), test))]
 use crate::pacing::{quota_status, QuotaStatus};
-#[cfg(not(target_os = "macos"))]
 use crate::tray_icon;
 use crate::{
     models::{
@@ -83,9 +82,10 @@ pub fn update(
 
     #[cfg(not(target_os = "macos"))]
     {
+        let theme = system_bar_theme(app, settings);
         let icon = primary_gauge(&groups)
-            .map(|gauge| tray_icon::render_gauge(gauge.display_fraction, gauge.status))
-            .unwrap_or_else(mark_icon);
+            .map(|gauge| tray_icon::render_gauge(gauge.display_fraction, gauge.status, theme))
+            .unwrap_or_else(fallback_icon);
         if tray.set_icon(Some(icon)).is_err() {
             crate::app_warn!("tray", "tray icon update failed");
         }
@@ -138,7 +138,7 @@ fn apply_mac_menu_bar_presentation(
             if tray.set_title(Some("")).is_err() {
                 crate::app_warn!("tray", "macOS menu bar title clear failed");
             }
-            if tray.set_icon_templated(Some(mark_icon())).is_err() {
+            if tray.set_icon_templated(Some(mac_mark_icon())).is_err() {
                 crate::app_warn!("tray", "macOS menu bar icon update failed");
             }
         }
@@ -148,7 +148,7 @@ fn apply_mac_menu_bar_presentation(
             if tray.set_title(Some("")).is_err() {
                 crate::app_warn!("tray", "macOS menu bar title clear failed");
             }
-            let icon = crate::menu_bar::text_icon(&groups).unwrap_or_else(mark_icon);
+            let icon = crate::menu_bar::text_icon(&groups).unwrap_or_else(mac_mark_icon);
             if tray.set_icon_templated(Some(icon)).is_err() {
                 crate::app_warn!("tray", "macOS menu bar icon update failed");
             }
@@ -439,9 +439,71 @@ fn format_tokens(tokens: u64) -> String {
     }
 }
 
-fn mark_icon() -> Image<'static> {
+/// The macOS menu bar mark: a monochrome template of the micro mark that follows the menu bar
+/// appearance.
+#[cfg(any(target_os = "macos", test))]
+fn mac_mark_icon() -> Image<'static> {
+    tray_icon::menu_bar_template()
+}
+
+/// The tray icon shown when no pinned metric has a gauge.
+#[cfg(not(target_os = "macos"))]
+fn fallback_icon() -> Image<'static> {
     Image::from_bytes(include_bytes!("../icons/32x32.png"))
-        .expect("bundled OpenQuota tray mark must be a valid PNG")
+        .expect("bundled tray fallback icon must be a valid PNG")
+}
+
+/// The appearance of the Windows taskbar, which can differ from the app appearance.
+#[cfg(windows)]
+fn system_bar_theme(_app: &AppHandle, _settings: &AppSettings) -> Option<tray_icon::BarTheme> {
+    use windows_sys::Win32::{
+        Foundation::ERROR_SUCCESS,
+        System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD},
+    };
+
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let key = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let value = wide("SystemUsesLightTheme");
+    let mut data = 0u32;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    // SAFETY: both names are NUL-terminated UTF-16 buffers that outlive the call, and the output
+    // buffer is a u32 whose size is passed in `size`, as RRF_RT_REG_DWORD requires.
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            key.as_ptr(),
+            value.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&raw mut data).cast(),
+            &mut size,
+        )
+    };
+    (status == ERROR_SUCCESS).then_some(if data == 0 {
+        tray_icon::BarTheme::Dark
+    } else {
+        tray_icon::BarTheme::Light
+    })
+}
+
+/// Desktop panels do not report their own appearance, so the system theme seen by the window
+/// stands in for it while the app follows the system theme.
+#[cfg(all(not(windows), not(target_os = "macos")))]
+fn system_bar_theme(app: &AppHandle, settings: &AppSettings) -> Option<tray_icon::BarTheme> {
+    use tauri::Manager;
+
+    if settings.theme != crate::models::ThemePreference::System {
+        return None;
+    }
+    match app
+        .get_webview_window(crate::window::MAIN_WINDOW)?
+        .theme()
+        .ok()?
+    {
+        tauri::Theme::Light => Some(tray_icon::BarTheme::Light),
+        tauri::Theme::Dark => Some(tray_icon::BarTheme::Dark),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -461,8 +523,9 @@ mod tests {
     };
 
     use super::{
-        bar_fractions, format_tokens, mac_menu_bar_presentation, primary_gauge, resolved_groups,
-        text_groups, MacMenuBarIcon, MacMenuBarPresentation, TrayGauge, TrayGroup, TrayMetric,
+        bar_fractions, format_tokens, mac_mark_icon, mac_menu_bar_presentation, primary_gauge,
+        resolved_groups, text_groups, MacMenuBarIcon, MacMenuBarPresentation, TrayGauge, TrayGroup,
+        TrayMetric,
     };
     use crate::{pacing::QuotaStatus, service::UsageViewState};
 
@@ -508,6 +571,33 @@ mod tests {
         let image = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))
             .expect("bundled tray mark should decode");
         assert_eq!((image.width(), image.height()), (32, 32));
+    }
+
+    #[test]
+    fn mac_menu_bar_mark_is_the_monochrome_micro_template() {
+        assert_eq!(
+            mac_menu_bar_presentation(&[], crate::models::MenuBarStyle::Bars).icon,
+            MacMenuBarIcon::Mark
+        );
+        let image = mac_mark_icon();
+        let size = image.width() as usize;
+        assert_eq!((image.width(), image.height()), (36, 36));
+        let pixels = image.rgba().as_chunks::<4>().0;
+        assert!(pixels
+            .iter()
+            .all(|pixel| pixel[3] == 0 || pixel[..3] == [0, 0, 0]));
+        // Sample the mark in its 240-unit source grid: tail, last tick and ring are opaque, the
+        // ring centre and the corners stay clear.
+        let alpha = |x: f32, y: f32| {
+            let scale = size as f32 / 240.0;
+            pixels[(y * scale) as usize * size + (x * scale) as usize][3]
+        };
+        assert_eq!(alpha(177.0, 191.0), 255);
+        assert_eq!(alpha(204.0, 140.0), 255);
+        assert_eq!(alpha(30.0, 120.0), 255);
+        assert_eq!(alpha(117.0, 120.0), 0);
+        assert_eq!(alpha(0.0, 0.0), 0);
+        assert_eq!(alpha(239.0, 0.0), 0);
     }
 
     #[test]
