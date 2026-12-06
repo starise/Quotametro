@@ -1,6 +1,6 @@
 # Kimi
 
-OpenQuota tracks the Session (rolling five-hour) and Monthly quotas of a Kimi Code membership. It
+Quotametro tracks the Session (rolling five-hour) and Monthly quotas of a Kimi Code membership. It
 also keeps the legacy Weekly metric when Kimi includes that pool in the response.
 
 ## What it tracks
@@ -17,16 +17,16 @@ responses that omit it do not produce a Weekly quota.
 ## Setup
 
 Create a Kimi Code API key in the [Kimi Code Console](https://www.kimi.com/code/console), then add
-it in **Customize** in OpenQuota. Saved keys are stored in the operating system's credential store.
-OpenQuota also checks `KIMI_API_KEY` and `~/.config/quotametro/kimi.json`; a key saved in the app
+it in **Customize** in Quotametro. Saved keys are stored in the operating system's credential store.
+Quotametro also checks `KIMI_API_KEY` and `~/.config/quotametro/kimi.json`; a key saved in the app
 takes priority.
 
 This provider uses the Kimi Code endpoint, `/coding/v1/usages`. Kimi Code keys are not
 interchangeable with Kimi Open Platform keys.
 
-Both international and mainland China accounts are supported without any setting. OpenQuota tries
+Both international and mainland China accounts are supported without any setting. Quotametro tries
 the international host (`api.kimi.ai`) first and, if it rejects the key, retries once on the China
-host (`api.kimi.com`). The host that accepts a key is remembered until OpenQuota restarts. A key
+host (`api.kimi.com`). The host that accepts a key is remembered until Quotametro restarts. A key
 rejected by both hosts is reported as invalid.
 
 ## Troubleshooting

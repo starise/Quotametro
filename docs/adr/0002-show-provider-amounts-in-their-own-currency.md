@@ -1,6 +1,6 @@
 # Show provider amounts in their own currency
 
-OpenQuota never converts currencies. **Estimated spend** stays in USD because the model price
+Quotametro never converts currencies. **Estimated spend** stays in USD because the model price
 catalogs are in USD. An amount reported by a provider, such as Claude Extra Usage, is shown in the
 currency the provider reports. Quota windows and metric values carry an optional ISO 4217
 `currency`, used only for formatting; when it is absent the amount is in USD, so providers that

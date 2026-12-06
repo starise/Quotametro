@@ -1,11 +1,11 @@
 <h1 align="center">
   <img
     src="assets/brand/quotametro-mark-teal-compact.svg"
-    alt="OpenQuota logo"
+    alt="Quotametro logo"
     width="48"
     align="absmiddle"
   >
-  &nbsp;OpenQuota
+  &nbsp;Quotametro
 </h1>
 
 <p align="center">
@@ -20,18 +20,18 @@
       alt="Actively maintained"
     ></a
   >
-  <a href="https://github.com/starise/OpenQuota/actions/workflows/ci.yml"
+  <a href="https://github.com/starise/Quotametro/actions/workflows/ci.yml"
     ><img
-      src="https://github.com/starise/OpenQuota/actions/workflows/ci.yml/badge.svg"
+      src="https://github.com/starise/Quotametro/actions/workflows/ci.yml/badge.svg"
       alt="CI status"
     ></a
   >
-  <a href="https://github.com/starise/OpenQuota/releases/latest"
-    ><img src="https://img.shields.io/github/v/release/starise/OpenQuota" alt="Latest release"></a
+  <a href="https://github.com/starise/Quotametro/releases/latest"
+    ><img src="https://img.shields.io/github/v/release/starise/Quotametro" alt="Latest release"></a
   >
-  <a href="https://github.com/starise/OpenQuota/releases"
+  <a href="https://github.com/starise/Quotametro/releases"
     ><img
-      src="https://img.shields.io/github/downloads/starise/OpenQuota/total"
+      src="https://img.shields.io/github/downloads/starise/Quotametro/total"
       alt="Total downloads"
     ></a
   >
@@ -43,27 +43,27 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/starise/OpenQuota/releases"><strong>Download</strong></a> &middot;
+  <a href="https://github.com/starise/Quotametro/releases"><strong>Download</strong></a> &middot;
   <a href="#supported-providers">Supported providers</a> &middot;
   <a href="#features">Features</a> &middot;
-  <a href="https://github.com/starise/OpenQuota/issues">Report an issue</a>
+  <a href="https://github.com/starise/Quotametro/issues">Report an issue</a>
 </p>
 
 ---
 
-OpenQuota brings usage data from Claude Code, Codex, Cursor, Copilot, and other AI coding providers into one compact desktop dashboard. Monitor session and weekly limits, reset times, token usage, and estimated spend without switching between tools.
+Quotametro brings usage data from Claude Code, Codex, Cursor, Copilot, and other AI coding providers into one compact desktop dashboard. Monitor session and weekly limits, reset times, token usage, and estimated spend without switching between tools.
 
 <p align="center">
   <img
-    src="assets/openquota-demo.gif"
-    alt="OpenQuota dashboard showing AI usage in light and dark themes"
+    src="assets/quotametro-demo.gif"
+    alt="Quotametro dashboard showing AI usage in light and dark themes"
     width="840"
   >
 </p>
 
 ## Download
 
-Visit the [releases page](https://github.com/starise/OpenQuota/releases) for available builds and release notes.
+Visit the [releases page](https://github.com/starise/Quotametro/releases) for available builds and release notes.
 
 | Platform    | Architecture          | Package                            |
 | :---------- | :-------------------- | :--------------------------------- |
@@ -75,10 +75,10 @@ Windows installers use the `_x64-setup.exe` or `_arm64-setup.exe` suffix. The ma
 
 ### Updates and signing
 
-OpenQuota supports automatic updates using cryptographically signed update payloads. Updater signatures are independent of native operating-system package signing. Check the release notes for updater availability and native-signing status.
+Quotametro supports automatic updates using cryptographically signed update payloads. Updater signatures are independent of native operating-system package signing. Check the release notes for updater availability and native-signing status.
 
 > [!IMPORTANT]
-> Releases without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, manual approval may be required in Privacy & Security. Download builds of this fork only from the [starise/OpenQuota releases page](https://github.com/starise/OpenQuota/releases).
+> Releases without native signing may trigger Windows SmartScreen or macOS Gatekeeper warnings. On macOS, manual approval may be required in Privacy & Security. Download Quotametro builds only from the [starise/Quotametro releases page](https://github.com/starise/Quotametro/releases).
 
 ## Supported providers
 
@@ -114,11 +114,11 @@ Codex subscription limits require a ChatGPT login and are not available in API-k
 
 ## Privacy
 
-OpenQuota runs locally, with no required account, cloud backend, analytics, or usage telemetry of its own. It communicates with supported providers as needed to retrieve usage information. API keys configured in the app are stored in the operating system's credential store.
+Quotametro runs locally, with no required account, cloud backend, analytics, or usage telemetry of its own. It communicates with supported providers as needed to retrieve usage information. API keys configured in the app are stored in the operating system's credential store.
 
 ## Project philosophy
 
-**Keep OpenQuota useful, reliable, and up to date.**
+**Keep Quotametro useful, reliable, and up to date.**
 
 The goal of this independent continuation is to preserve the original application's simplicity and functionality while maintaining compatibility with an evolving ecosystem of AI coding tools.
 
@@ -144,8 +144,8 @@ New features are welcome when they provide clear value without introducing unnec
 ### Run locally
 
 ```sh
-git clone https://github.com/starise/OpenQuota.git
-cd OpenQuota
+git clone https://github.com/starise/Quotametro.git
+cd Quotametro
 pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
@@ -184,8 +184,8 @@ See [docs/releasing.md](docs/releasing.md) for release, updater, and optional na
 
 Bug reports, fixes, provider compatibility updates, and focused improvements are welcome.
 
-- [Open an issue](https://github.com/starise/OpenQuota/issues) to report a bug or suggest an improvement.
-- [Submit a pull request](https://github.com/starise/OpenQuota/pulls) to contribute a change.
+- [Open an issue](https://github.com/starise/Quotametro/issues) to report a bug or suggest an improvement.
+- [Submit a pull request](https://github.com/starise/Quotametro/pulls) to contribute a change.
 - Read [CONTRIBUTING.md](CONTRIBUTING.md) before contributing.
 - Follow [SECURITY.md](SECURITY.md) for private vulnerability reporting.
 
@@ -193,7 +193,9 @@ Bug reports, fixes, provider compatibility updates, and focused improvements are
 
 <p align="center">
   <sub
-    >Originally created by <a href="https://github.com/deviffyy">deviffyy</a> &middot; Maintained by
-    <a href="https://github.com/starise">starise</a></sub
+    >Quotametro started as a fork of
+    <a href="https://github.com/deviffyy/OpenQuota">OpenQuota</a> by
+    <a href="https://github.com/deviffyy">deviffyy</a>
+    &middot; Maintained by <a href="https://github.com/starise">starise</a></sub
   >
 </p>

@@ -1,6 +1,6 @@
-# OpenQuota
+# Quotametro
 
-OpenQuota tracks provider allowances and usage for AI coding tools.
+Quotametro tracks provider allowances and usage for AI coding tools.
 
 ## Language
 
@@ -27,5 +27,5 @@ The total number of tokens in the recorded usage for an account and period.
 The known cost for a period that also contains recorded usage without a cost.
 
 **Last known rate**:
-The most recent price OpenQuota observed for an exact model identifier that is absent from the
+The most recent price Quotametro observed for an exact model identifier that is absent from the
 current catalogs.

@@ -1,6 +1,6 @@
 # OpenRouter
 
-OpenQuota tracks account credits, balance, and spending through an OpenRouter API key.
+Quotametro tracks account credits, balance, and spending through an OpenRouter API key.
 
 ## What it tracks
 
@@ -15,8 +15,8 @@ OpenQuota tracks account credits, balance, and spending through an OpenRouter AP
 
 ## Setup
 
-Add an OpenRouter API key from **Customize** in OpenQuota. Saved keys are kept in the operating
-system's credential store. OpenQuota can also use `OPENROUTER_API_KEY` or
+Add an OpenRouter API key from **Customize** in Quotametro. Saved keys are kept in the operating
+system's credential store. Quotametro can also use `OPENROUTER_API_KEY` or
 `OPENROUTER_KEY`, or read `~/.config/openrouter/key.json`; a key saved in the app takes priority.
 
 ## Key types
@@ -25,16 +25,16 @@ OpenRouter offers two kinds of API key, and they expose different data:
 
 - **Management key** — create it from your OpenRouter account settings, as described in the
   [credits API reference](https://openrouter.ai/docs/api/api-reference/credits/get-remaining-credits).
-  It can read the account's credits, so OpenQuota shows Credits and Balance as well as the
+  It can read the account's credits, so Quotametro shows Credits and Balance as well as the
   spend for the key.
-- **Ordinary API key** — OpenQuota can read this key's own spend (Today, This Week, This Month)
+- **Ordinary API key** — Quotametro can read this key's own spend (Today, This Week, This Month)
   and its Key Limit, but OpenRouter refuses the credits request (HTTP 403). The card then
   shows a notice that a management key is needed for the account balance.
 
 Key spend is not the account balance: it only counts requests made with that key, while the
 balance covers everything bought and spent on the account.
 
-A balance below zero means the account has spent more than it bought. OpenQuota shows the
+A balance below zero means the account has spent more than it bought. Quotametro shows the
 negative amount, for example -$2.00 after spending 12 USD of 10 USD purchased. OpenRouter
 blocks requests, including free models, while the balance is negative.
 
