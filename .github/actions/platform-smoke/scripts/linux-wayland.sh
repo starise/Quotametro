@@ -11,27 +11,27 @@ case "${release_validation}" in
     ;;
 esac
 test -x "${binary}"
-export OPENQUOTA_SMOKE_BINARY="${binary}"
-export OPENQUOTA_SMOKE_RELEASE_VALIDATION="${release_validation}"
+export QUOTAMETRO_SMOKE_BINARY="${binary}"
+export QUOTAMETRO_SMOKE_RELEASE_VALIDATION="${release_validation}"
 
 dbus-run-session -- bash -euo pipefail -c '
   runner_temp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"
   export HOME
-  HOME="$(mktemp -d "${runner_temp}/openquota-wayland-home.XXXXXX")"
+  HOME="$(mktemp -d "${runner_temp}/quotametro-wayland-home.XXXXXX")"
   export XDG_CONFIG_HOME="${HOME}/xdg"
   export XDG_STATE_HOME="${HOME}/state"
   export XDG_CURRENT_DESKTOP="KDE"
   export XDG_RUNTIME_DIR
-  XDG_RUNTIME_DIR="$(mktemp -d "${runner_temp}/openquota-wayland-runtime.XXXXXX")"
+  XDG_RUNTIME_DIR="$(mktemp -d "${runner_temp}/quotametro-wayland-runtime.XXXXXX")"
   export XDG_SESSION_TYPE="wayland"
-  export OPENQUOTA_LINUX_TRAY_HOST="unavailable"
+  export QUOTAMETRO_LINUX_TRAY_HOST="unavailable"
   export GDK_BACKEND="wayland"
-  export WAYLAND_DISPLAY="openquota-wayland"
+  export WAYLAND_DISPLAY="quotametro-wayland"
   mkdir -p "${XDG_CONFIG_HOME}" "${XDG_STATE_HOME}"
   chmod 700 "${XDG_RUNTIME_DIR}"
-  stdio_log="${runner_temp}/openquota-wayland-app-${RANDOM}.log"
-  runtime_log="${XDG_STATE_HOME}/openquota/logs/OpenQuota.log"
-  weston_log="${runner_temp}/openquota-weston-${RANDOM}.log"
+  stdio_log="${runner_temp}/quotametro-wayland-app-${RANDOM}.log"
+  runtime_log="${XDG_STATE_HOME}/quotametro/logs/quotametro.log"
+  weston_log="${runner_temp}/quotametro-weston-${RANDOM}.log"
   weston --backend=headless-backend.so --socket="${WAYLAND_DISPLAY}" --idle-time=0 \
     --log="${weston_log}" &
   weston_pid=$!
@@ -59,7 +59,7 @@ dbus-run-session -- bash -euo pipefail -c '
     cat "${weston_log}"
     exit 1
   fi
-  "${OPENQUOTA_SMOKE_BINARY}" >"${stdio_log}" 2>&1 &
+  "${QUOTAMETRO_SMOKE_BINARY}" >"${stdio_log}" 2>&1 &
   app_pid=$!
   ready=false
   for _ in $(seq 1 30); do
@@ -70,7 +70,7 @@ dbus-run-session -- bash -euo pipefail -c '
     fi
     if test -f "${runtime_log}" \
       && grep -Fq "desktop integration detected (tray=false)" "${runtime_log}" \
-      && grep -Fq "OpenQuota startup completed" "${runtime_log}"; then
+      && grep -Fq "Quotametro startup completed" "${runtime_log}"; then
       ready=true
       break
     fi
@@ -80,11 +80,11 @@ dbus-run-session -- bash -euo pipefail -c '
     cat "${stdio_log}" >&2 || true
     cat "${runtime_log}" >&2 || true
     cat "${weston_log}" >&2 || true
-    echo "OpenQuota did not report a ready Wayland fallback before the startup deadline." >&2
+    echo "Quotametro did not report a ready Wayland fallback before the startup deadline." >&2
     exit 1
   fi
   if grep -Fq "system tray integration ready" "${runtime_log}"; then
-    echo "OpenQuota created a tray while the Wayland tray host was unavailable." >&2
+    echo "Quotametro created a tray while the Wayland tray host was unavailable." >&2
     exit 1
   fi
 '

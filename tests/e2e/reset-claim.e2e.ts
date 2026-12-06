@@ -2,7 +2,7 @@ import { expect, openApp, test } from './support';
 
 function claimCalls() {
   return (
-    window.__OPENQUOTA_E2E__?.calls.filter(({ command }) => command === 'claim_reset_credit') ?? []
+    window.__QUOTAMETRO_E2E__?.calls.filter(({ command }) => command === 'claim_reset_credit') ?? []
   );
 }
 
@@ -43,7 +43,7 @@ test('confirms and claims the chosen Claude reset by its grant', async ({ page }
 
 test('explains an unconfirmed claim and retries it under the same request', async ({ page }) => {
   await openApp(page);
-  await page.evaluate(() => window.__OPENQUOTA_E2E__?.setClaimOutcome('resetUnconfirmed'));
+  await page.evaluate(() => window.__QUOTAMETRO_E2E__?.setClaimOutcome('resetUnconfirmed'));
   await page.getByRole('button', { name: 'Rate Limit Resets: 3 available' }).click();
   const dialog = page.getByRole('dialog', { name: 'Rate Limit Resets details' });
   const confirm = dialog.getByRole('button', { name: 'Use reset', exact: true });
@@ -58,7 +58,7 @@ test('explains an unconfirmed claim and retries it under the same request', asyn
   );
   await expect(dialog).toBeFocused();
 
-  await page.evaluate(() => window.__OPENQUOTA_E2E__?.setClaimOutcome('success'));
+  await page.evaluate(() => window.__QUOTAMETRO_E2E__?.setClaimOutcome('success'));
   await dialog
     .getByRole('button', { name: /Use reset expiring/ })
     .first()

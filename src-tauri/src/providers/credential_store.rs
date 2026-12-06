@@ -147,7 +147,7 @@ pub fn write_owned_password(service: &str, account: &str, value: &[u8]) -> Resul
         .chain(Some(0))
         .collect::<Vec<_>>();
     let username = account.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
-    let comment = format!("OpenQuota {account} API key")
+    let comment = format!("Quotametro {account} API key")
         .encode_utf16()
         .chain(Some(0))
         .collect::<Vec<_>>();
@@ -300,7 +300,7 @@ pub fn write_owned_password(service: &str, account: &str, value: &[u8]) -> Resul
         .map_err(|_| linux_secret_service_unavailable())?;
     let collection = secret_service
         .get_default_collection()
-        .or_else(|_| secret_service.create_collection("OpenQuota", "default"))
+        .or_else(|_| secret_service.create_collection("Quotametro", "default"))
         .map_err(|_| {
             "The Linux Secret Service has no usable default collection. Start or unlock your keyring and try again."
         })?;
@@ -309,7 +309,7 @@ pub fn write_owned_password(service: &str, account: &str, value: &[u8]) -> Resul
     })?;
     collection
         .create_item(
-            &format!("OpenQuota {account} API Key"),
+            &format!("Quotametro {account} API Key"),
             HashMap::from([("service", service), ("username", account)]),
             value,
             true,
@@ -420,12 +420,12 @@ mod tests {
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     #[test]
     fn system_credential_store_round_trip_when_requested() {
-        if std::env::var("OPENQUOTA_TEST_CREDENTIAL_STORE").as_deref() != Ok("1") {
+        if std::env::var("QUOTAMETRO_TEST_CREDENTIAL_STORE").as_deref() != Ok("1") {
             return;
         }
 
         let service = format!(
-            "com.andreabrandi.openquota.credential-test.{}",
+            "com.andreabrandi.quotametro.credential-test.{}",
             std::process::id()
         );
         let account = "round-trip";

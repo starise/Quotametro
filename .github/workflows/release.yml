@@ -159,9 +159,9 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --draft \
               --verify-tag \
-              --title "OpenQuota ${RELEASE_TAG#v}" \
+              --title "Quotametro ${RELEASE_TAG#v}" \
               --generate-notes \
-              --notes $'OpenQuota desktop release for Windows and Linux on x64/ARM64. macOS availability is listed with the downloads.\n\nAutomatic updates are cryptographically signed. Linux in-app updates are supported by AppImage builds; Debian packages update through the package installer.'
+              --notes $'Quotametro desktop release for Windows and Linux on x64/ARM64. macOS availability is listed with the downloads.\n\nAutomatic updates are cryptographically signed. Linux in-app updates are supported by AppImage builds; Debian packages update through the package installer.'
           fi
 
           release_id="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
@@ -269,7 +269,7 @@ jobs:
           ES_PASSWORD: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && secrets.ES_PASSWORD || '' }}
           ES_CREDENTIAL_ID: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && secrets.ES_CREDENTIAL_ID || '' }}
           ES_TOTP_SECRET: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && secrets.ES_TOTP_SECRET || '' }}
-          OPENQUOTA_EXPECTED_WINDOWS_SIGNER_SUBJECT: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && vars.WINDOWS_SIGNER_SUBJECT || '' }}
+          QUOTAMETRO_EXPECTED_WINDOWS_SIGNER_SUBJECT: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && vars.WINDOWS_SIGNER_SUBJECT || '' }}
         with:
           releaseId: ${{ needs.prepare-release.outputs.release_id }}
           releaseDraft: true
@@ -346,11 +346,11 @@ jobs:
         if: steps.signing.outputs.native == 'true'
         shell: bash
         env:
-          OPENQUOTA_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
-          OPENQUOTA_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-          OPENQUOTA_APPLE_ID: ${{ secrets.APPLE_ID }}
-          OPENQUOTA_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
-          OPENQUOTA_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          QUOTAMETRO_APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          QUOTAMETRO_APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          QUOTAMETRO_APPLE_ID: ${{ secrets.APPLE_ID }}
+          QUOTAMETRO_APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          QUOTAMETRO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           set -euo pipefail
           write_env() {
@@ -360,7 +360,7 @@ jobs:
               echo "::error::Missing required macOS signing value: $name"
               return 1
             fi
-            local delimiter="OPENQUOTA_$(uuidgen)"
+            local delimiter="QUOTAMETRO_$(uuidgen)"
             {
               printf '%s<<%s\n' "$name" "$delimiter"
               printf '%s\n' "$value"
@@ -368,11 +368,11 @@ jobs:
             } >> "$GITHUB_ENV"
           }
 
-          write_env APPLE_CERTIFICATE "$OPENQUOTA_APPLE_CERTIFICATE"
-          write_env APPLE_CERTIFICATE_PASSWORD "$OPENQUOTA_APPLE_CERTIFICATE_PASSWORD"
-          write_env APPLE_ID "$OPENQUOTA_APPLE_ID"
-          write_env APPLE_PASSWORD "$OPENQUOTA_APPLE_PASSWORD"
-          write_env APPLE_TEAM_ID "$OPENQUOTA_APPLE_TEAM_ID"
+          write_env APPLE_CERTIFICATE "$QUOTAMETRO_APPLE_CERTIFICATE"
+          write_env APPLE_CERTIFICATE_PASSWORD "$QUOTAMETRO_APPLE_CERTIFICATE_PASSWORD"
+          write_env APPLE_ID "$QUOTAMETRO_APPLE_ID"
+          write_env APPLE_PASSWORD "$QUOTAMETRO_APPLE_PASSWORD"
+          write_env APPLE_TEAM_ID "$QUOTAMETRO_APPLE_TEAM_ID"
 
       - name: Build macOS release packages
         env:
@@ -409,7 +409,7 @@ jobs:
             exit 1
           fi
           mkdir -p macos-release
-          base="macos-release/OpenQuota_${RELEASE_TAG#v}_universal"
+          base="macos-release/Quotametro_${RELEASE_TAG#v}_universal"
           cp "${archives[0]}" "$base.app.tar.gz"
           cp "${archives[0]}.sig" "$base.app.tar.gz.sig"
           cp "${dmgs[0]}" "$base.dmg"
@@ -418,7 +418,7 @@ jobs:
         id: macos-package
         uses: actions/upload-artifact@v7
         with:
-          name: OpenQuota-macos-release-${{ github.run_attempt }}
+          name: Quotametro-macos-release-${{ github.run_attempt }}
           path: macos-release/
           if-no-files-found: error
 
@@ -514,7 +514,7 @@ jobs:
             verify_signature "$signature"
           done
 
-          macos_base="release-check/macos/OpenQuota_${RELEASE_TAG#v}_universal"
+          macos_base="release-check/macos/Quotametro_${RELEASE_TAG#v}_universal"
           if [[ "$MACOS_DOWNLOADED" == true && -s "$macos_base.dmg" ]] &&
             verify_signature "$macos_base.app.tar.gz.sig"; then
             echo 'macos=true' >> "$GITHUB_OUTPUT"
@@ -536,7 +536,7 @@ jobs:
           )
           macos_manifest=release-check/latest-macos.json
           if [[ "$INCLUDE_MACOS" == true ]]; then
-            macos_base="release-check/macos/OpenQuota_${RELEASE_TAG#v}_universal"
+            macos_base="release-check/macos/Quotametro_${RELEASE_TAG#v}_universal"
             gh release upload "$RELEASE_TAG" --clobber \
               "$macos_base.dmg" "$macos_base.app.tar.gz" "$macos_base.app.tar.gz.sig"
             cp "$macos_base.app.tar.gz.sig" release-check/

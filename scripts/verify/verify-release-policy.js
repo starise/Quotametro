@@ -84,7 +84,7 @@ assert.equal(
 const { bundle } = JSON.parse(read('src-tauri/tauri.windows-signing.conf.json'));
 assert.deepEqual(bundle.windows.signCommand, {
   cmd: 'cmd.exe',
-  args: ['/d', '/s', '/c', 'openquota-sign-windows.cmd', '%1'],
+  args: ['/d', '/s', '/c', 'quotametro-sign-windows.cmd', '%1'],
 });
 
 console.log(

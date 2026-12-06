@@ -887,7 +887,7 @@ mod tests {
     #[test]
     fn a_real_resize_owns_the_height_until_automatic_mode_is_restored() {
         let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap());
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         let session = PanelResizeSession::new(storage.clone());
 
         assert_eq!(session.mode(), PanelHeightMode::Automatic);
@@ -918,7 +918,7 @@ mod tests {
     #[test]
     fn failed_settings_reset_only_restores_unchanged_panel_state() {
         let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("openquota.db")).unwrap());
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         let session = PanelResizeSession::new(storage.clone());
         session.set_manual(560).unwrap();
 

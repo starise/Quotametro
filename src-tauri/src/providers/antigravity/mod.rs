@@ -517,7 +517,7 @@ mod tests {
     pub(super) fn provider_at(directory: &Path) -> AntigravityProvider {
         AntigravityProvider::new(
             directory.join("token.json"),
-            Arc::new(Storage::open(&directory.join("openquota.db")).unwrap()),
+            Arc::new(Storage::open(&directory.join("quotametro.db")).unwrap()),
             Arc::new(PricingStore::new(directory.join("pricing")).unwrap()),
         )
         .unwrap()

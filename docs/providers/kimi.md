@@ -18,7 +18,7 @@ responses that omit it do not produce a Weekly quota.
 
 Create a Kimi Code API key in the [Kimi Code Console](https://www.kimi.com/code/console), then add
 it in **Customize** in OpenQuota. Saved keys are stored in the operating system's credential store.
-OpenQuota also checks `KIMI_API_KEY` and `~/.config/openquota/kimi.json`; a key saved in the app
+OpenQuota also checks `KIMI_API_KEY` and `~/.config/quotametro/kimi.json`; a key saved in the app
 takes priority.
 
 This provider uses the Kimi Code endpoint, `/coding/v1/usages`. Kimi Code keys are not

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "OpenQuota",
-  "version": "0.5.0",
-  "identifier": "com.andreabrandi.openquota",
+  "productName": "Quotametro",
+  "version": "0.1.0",
+  "identifier": "com.andreabrandi.quotametro",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://127.0.0.1:1420",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "OpenQuota",
+        "title": "Quotametro",
         "width": 320,
         "height": 800,
         "minWidth": 320,
@@ -64,7 +64,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4OUU5MEJCM0Q2OUEwRUEKUldUcW9Hazl1NUNlQ1BVNVNDUTBKeFFSNm1nRU1WclhCWXczYW0vbmViSEhUQzBnRmJQbG1ldWYK",
-      "endpoints": ["https://github.com/starise/OpenQuota/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/starise/Quotametro/releases/latest/download/latest.json"]
     }
   }
 }

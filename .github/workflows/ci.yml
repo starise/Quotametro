@@ -102,7 +102,7 @@ jobs:
       - name: Test Windows Credential Manager integration
         if: runner.os == 'Windows'
         env:
-          OPENQUOTA_TEST_CREDENTIAL_STORE: '1'
+          QUOTAMETRO_TEST_CREDENTIAL_STORE: '1'
         run: >-
           cargo test --locked --manifest-path src-tauri/Cargo.toml
           providers::credential_store::tests::system_credential_store_round_trip_when_requested
@@ -114,10 +114,10 @@ jobs:
           xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
             original_home="${HOME}"
             export RUSTUP_HOME="${RUSTUP_HOME:-${original_home}/.rustup}"
-            export HOME="${RUNNER_TEMP}/openquota-secret-service-home"
+            export HOME="${RUNNER_TEMP}/quotametro-secret-service-home"
             mkdir -p "${HOME}/.local/share/keyrings"
             eval "$(printf "\n" | gnome-keyring-daemon --unlock --components=secrets)"
-            export OPENQUOTA_TEST_CREDENTIAL_STORE=1
+            export QUOTAMETRO_TEST_CREDENTIAL_STORE=1
             cargo test --locked --manifest-path src-tauri/Cargo.toml \
               providers::credential_store::tests::system_credential_store_round_trip_when_requested \
               -- --exact --nocapture

@@ -3,7 +3,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
-        "https://github.com/starise/OpenQuota/releases/latest/download/latest-macos.json"
+        "https://github.com/starise/Quotametro/releases/latest/download/latest-macos.json"
       ]
     }
   }

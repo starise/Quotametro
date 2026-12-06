@@ -88,7 +88,7 @@ fn deliver(app: &AppHandle, alerts: &[PaceAlert]) -> Vec<PaceAlert> {
 
 fn show(app: &AppHandle, title: &str, body: &str) -> Result<(), String> {
     let mut notification = notify_rust::Notification::new();
-    notification.summary(title).body(body).appname("OpenQuota");
+    notification.summary(title).body(body).appname("Quotametro");
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     notification.action("default", "Open");
     #[cfg(target_os = "windows")]
