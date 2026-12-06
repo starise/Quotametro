@@ -63,7 +63,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDA4OUU5MEJCM0Q2OUEwRUEKUldUcW9Hazl1NUNlQ1BVNVNDUTBKeFFSNm1nRU1WclhCWXczYW0vbmViSEhUQzBnRmJQbG1ldWYK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcyRDVBN0RFNzE4MjU5REMKUldUY1dZSngzcWZWY2llY05pVXRMaFJHVld0ZkJROXpBSk9HWVNyUEY5YWRnTE9ZemJQai95YTQK",
       "endpoints": ["https://github.com/starise/Quotametro/releases/latest/download/latest.json"]
     }
   }
