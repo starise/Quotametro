@@ -48,7 +48,7 @@ impl OpenRouterClient {
     ) -> Result<EndpointResponse, OpenRouterError> {
         let request = http::bearer_get(&self.client, url, api_key);
         http::send(request, &format!("openrouter {endpoint}")).map_err(|error| match error {
-            HttpError::Transport => OpenRouterError::ConnectionFailed,
+            HttpError::Transport { .. } => OpenRouterError::ConnectionFailed,
             HttpError::UnreadableBody(_) => OpenRouterError::InvalidResponse,
         })
     }

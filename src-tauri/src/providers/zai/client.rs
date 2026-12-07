@@ -43,7 +43,7 @@ impl ZaiClient {
     fn fetch(&self, url: &str, api_key: &str, endpoint: &str) -> Result<ZaiResponse, ZaiError> {
         let request = http::bearer_get(&self.client, url, api_key);
         http::send(request, &format!("zai {endpoint}")).map_err(|error| match error {
-            HttpError::Transport => ZaiError::ConnectionFailed,
+            HttpError::Transport { .. } => ZaiError::ConnectionFailed,
             HttpError::UnreadableBody(_) => ZaiError::InvalidResponse,
         })
     }

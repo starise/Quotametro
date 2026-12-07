@@ -29,7 +29,7 @@ impl MiniMaxClient {
         let request = http::bearer_get(&self.client, &self.url, api_key)
             .header("Content-Type", "application/json");
         http::send(request, "minimax token_plan").map_err(|error| match error {
-            HttpError::Transport => MiniMaxError::ConnectionFailed,
+            HttpError::Transport { .. } => MiniMaxError::ConnectionFailed,
             HttpError::UnreadableBody(_) => MiniMaxError::InvalidResponse,
         })
     }

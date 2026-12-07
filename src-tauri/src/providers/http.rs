@@ -13,7 +13,7 @@ pub struct JsonResponse {
 }
 
 pub enum HttpError {
-    Transport,
+    Transport { timed_out: bool },
     UnreadableBody(StatusCode),
 }
 
@@ -36,9 +36,11 @@ pub fn bearer_get(client: &Client, url: &str, api_key: &str) -> RequestBuilder {
 /// not JSON. `label` is logged, so it must not contain secrets.
 pub fn send(request: RequestBuilder, label: &str) -> Result<JsonResponse, HttpError> {
     let started = Instant::now();
-    let response = request.send().map_err(|_| {
+    let response = request.send().map_err(|error| {
         crate::app_warn!("http", "{label} request failed (transport)");
-        HttpError::Transport
+        HttpError::Transport {
+            timed_out: error.is_timeout(),
+        }
     })?;
     let status = response.status();
     crate::app_debug!(
