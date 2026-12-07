@@ -405,19 +405,65 @@ mod tests {
         }
     }
 
-    #[test]
-    fn transport_failure_does_not_switch_host() {
+    fn dead_url() -> String {
         let dead = TcpListener::bind("127.0.0.1:0").unwrap();
-        let dead_url = format!("http://{}", dead.local_addr().unwrap());
-        drop(dead);
-        let (second_url, second) = serve_counting(200, QUOTA_BODY);
-        let provider = KimiProvider::with_dependencies(
+        format!("http://{}", dead.local_addr().unwrap())
+    }
+
+    fn provider_for(hosts: &[&str]) -> KimiProvider {
+        KimiProvider::with_dependencies(
             auth(Some("secret")),
-            KimiClient::for_test_hosts(&[&dead_url, &second_url], Duration::from_secs(1)),
-        );
-        let error = provider.refresh().unwrap_err();
+            KimiClient::for_test_hosts(hosts, Duration::from_secs(1)),
+        )
+    }
+
+    /// Counts connections and closes each one without answering.
+    fn serve_hangup() -> (String, Arc<AtomicUsize>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = hits.clone();
+        std::thread::spawn(move || {
+            while let Ok((stream, _)) = listener.accept() {
+                counter.fetch_add(1, Ordering::SeqCst);
+                drop(stream);
+            }
+        });
+        (url, hits)
+    }
+
+    #[test]
+    fn transport_failure_tries_next_host_and_remembers_it() {
+        let (first_url, first) = serve_hangup();
+        let (second_url, second) = serve_counting(200, QUOTA_BODY);
+        let provider = provider_for(&[&first_url, &second_url]);
+        assert!(provider.refresh().is_ok());
+        assert!(provider.refresh().is_ok());
+        assert_eq!(first.load(Ordering::SeqCst), 1);
+        assert_eq!(second.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn closed_port_falls_back_to_next_host() {
+        let dead = dead_url();
+        let (second_url, second) = serve_counting(200, QUOTA_BODY);
+        assert!(provider_for(&[&dead, &second_url]).refresh().is_ok());
+        assert_eq!(second.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn all_hosts_unreachable_is_a_network_error() {
+        let (first, second) = (dead_url(), dead_url());
+        let error = provider_for(&[&first, &second]).refresh().unwrap_err();
         assert_eq!(error.kind(), ProviderErrorKind::Network);
-        assert_eq!(second.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn rejection_wins_over_unreachable_host() {
+        let dead = dead_url();
+        let (rejecting, _) = serve_counting(401, "{}");
+        let error = provider_for(&[&dead, &rejecting]).refresh().unwrap_err();
+        assert_eq!(error.kind(), ProviderErrorKind::Authentication);
     }
 
     #[test]

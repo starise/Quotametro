@@ -51,19 +51,24 @@ impl KimiClient {
             Some((known, index)) if known == key => index,
             _ => 0,
         };
-        let mut first = None;
+        let mut rejected = None;
         for offset in 0..self.hosts.len() {
             let index = (preferred + offset) % self.hosts.len();
-            let response = self.fetch_from(&self.hosts[index], api_key)?;
+            let response = match self.fetch_from(&self.hosts[index], api_key) {
+                Ok(response) => response,
+                Err(KimiError::ConnectionFailed) => continue,
+                Err(error) => return Err(error),
+            };
             if !is_auth_rejection(response.status) {
                 if response.status.is_success() {
                     *self.working.lock().unwrap() = Some((key, index));
                 }
                 return Ok(response);
             }
-            first.get_or_insert(response);
+            rejected.get_or_insert(response);
         }
-        Ok(first.expect("at least one host is configured"))
+        // A rejection from a reachable host says more than an unreachable one.
+        rejected.ok_or(KimiError::ConnectionFailed)
     }
 
     fn fetch_from(&self, host: &str, api_key: &str) -> Result<EndpointResponse, KimiError> {
