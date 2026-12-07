@@ -688,7 +688,7 @@
       void settingsController.refreshIfIdle();
       updatePanelResizeEdge();
       updatePanelHeightMode();
-      scheduleWindowFit();
+      windowController.snapFit();
     };
     updatePanelResizeEdge();
     updatePanelHeightMode();

@@ -29,9 +29,12 @@ export function createWindowController(options: WindowControllerOptions) {
   let resizeInFlight = false;
   let pendingResizeHeight: number | null = null;
   let dashboardBodyHeight: number | null = null;
+  // A just-shown panel can still have its pre-show height; refresh churn must not delay that first fit.
+  let snapPending = false;
 
   function shouldDefer() {
-    return options.reordering() || shouldDeferPanelFit(options.screen(), options.refreshing());
+    if (options.reordering()) return true;
+    return !snapPending && shouldDeferPanelFit(options.screen(), options.refreshing());
   }
 
   function cancelPendingResize() {
@@ -79,6 +82,8 @@ export function createWindowController(options: WindowControllerOptions) {
     const dragger = document.querySelector<HTMLElement>('.panel-resize-dragger');
     const floatingChrome = document.querySelector<HTMLElement>('.floating-chrome');
     if (!page || !content || !stage) return;
+    const snap = snapPending;
+    snapPending = false;
 
     const renderedHeight = page.getBoundingClientRect().height;
     const pageHeight = renderedHeight > 0 ? renderedHeight : page.offsetHeight || page.scrollHeight;
@@ -116,7 +121,7 @@ export function createWindowController(options: WindowControllerOptions) {
     );
     const target = screenPanelHeight(screen, contentTarget, dashboardTarget);
 
-    if (options.reducedMotion() || contentMorphActive) {
+    if (snap || options.reducedMotion() || contentMorphActive) {
       ++resizeGeneration;
       window.cancelAnimationFrame(resizeFrame);
       await resize(target);
@@ -166,6 +171,10 @@ export function createWindowController(options: WindowControllerOptions) {
   return {
     beginContentMorph,
     scheduleFit,
+    snapFit() {
+      snapPending = true;
+      scheduleFit();
+    },
     dispose() {
       window.clearTimeout(contentMorphTimer);
       contentMorphActive = false;

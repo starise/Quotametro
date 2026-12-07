@@ -248,4 +248,24 @@ describe('hybrid window controller', () => {
     await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
     controller.dispose();
   });
+
+  it('snaps a just-shown panel to its content even while a refresh is running', async () => {
+    const controller = createWindowController({
+      screen: () => 'dashboard',
+      refreshing: () => true,
+      reordering: () => false,
+      automatic: () => true,
+      reducedMotion: () => false,
+      onError: vi.fn(),
+    });
+
+    controller.snapFit();
+    await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
+    expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(1);
+
+    controller.scheduleFit();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(1);
+    controller.dispose();
+  });
 });
