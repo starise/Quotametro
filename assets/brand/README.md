@@ -29,7 +29,7 @@ The command runs two steps:
    packs `icon.ico` (16–64 compact, 256 master) and `icon.icns` from the resulting PNGs. The
    output is deterministic for a given `@tauri-apps/cli` version.
 
-Commit the SVGs and the bundle icons together. `pnpm verify:icons` fails when the committed SVGs
+Commit the SVGs and the bundle icons together. `pnpm check:repo` fails when the committed SVGs
 differ from the generator output, or when this folder holds an SVG the generator does not produce.
 
 To add another variant, such as a monochrome mark, add an entry to `generateIcons()` in

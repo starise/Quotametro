@@ -39,11 +39,14 @@ jobs:
         with:
           workspaces: src-tauri -> target
 
-      - name: Verify frontend
-        run: pnpm verify:frontend
+      - name: Check project contracts
+        run: pnpm check:repo
 
-      - name: Verify Rust
-        run: pnpm verify:rust
+      - name: Check frontend
+        run: pnpm check:web
+
+      - name: Check Rust
+        run: pnpm check:rust
 
       - name: Test macOS Keychain integration
         run: |

@@ -12,10 +12,17 @@ When applying a triage role, read [the label mapping](docs/agents/triage-labels.
 
 Before design or implementation, read [the domain documentation guide](docs/agents/domain.md).
 
-## Browser tests
+## Checks
 
-Run `pnpm test:e2e` when changing browser interactions such as keyboard navigation, focus, or drag and drop.
-If Chromium is missing, install it with `pnpm exec playwright install --only-shell chromium`.
+While working, run the checks for the area you changed:
+
+- `pnpm check:web` after frontend changes.
+- `pnpm check:rust` after Rust changes.
+- `pnpm check:repo` after changes to versions, icons, Tauri commands, shared models, or providers.
+- `pnpm test:e2e` after changes to browser interactions such as keyboard navigation, focus, or drag and drop.
+  If Chromium is missing, install it with `pnpm exec playwright install --only-shell chromium`.
+
+Run `pnpm check` before committing or opening a pull request.
 
 ## Commit workflow
 
