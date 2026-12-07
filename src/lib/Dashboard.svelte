@@ -162,7 +162,26 @@
     onContentMorph();
     updateProvider({ ...provider, expanded: !provider.expanded }, false);
   }
-  onDestroy(() => window.clearTimeout(demandMorphTimer));
+  // A provider move re-renders its metric lists while the card's FLIP runs, so the rows would
+  // measure the card's motion as their own and fly twice as far. Rows hold still until it settles.
+  let providerMoving = $state(false);
+  let providerMoveTimer: ReturnType<typeof setTimeout> | undefined;
+  function startProviderMove() {
+    window.clearTimeout(providerMoveTimer);
+    providerMoving = true;
+    onReorderStart();
+  }
+  function endProviderMove(moved: boolean, cancelled?: boolean) {
+    providerMoveTimer = window.setTimeout(
+      () => (providerMoving = false),
+      sharedMotion(false).duration + 34,
+    );
+    onReorderEnd(moved, cancelled);
+  }
+  onDestroy(() => {
+    window.clearTimeout(demandMorphTimer);
+    window.clearTimeout(providerMoveTimer);
+  });
   function reorderProvider(draggedId: string, targetId: string) {
     if (draggedId === targetId) return;
     const enabled = settings.providers.filter((provider) => provider.enabled);
@@ -448,8 +467,8 @@
         gripOnly: true,
         touchGripOnly: true,
         onReorder: (targetId) => reorderProvider(provider.id, targetId),
-        onStart: onReorderStart,
-        onEnd: onReorderEnd,
+        onStart: startProviderMove,
+        onEnd: endProviderMove,
       }}
       oncontextmenu={(event) => openProviderMenu(event, provider.id)}
     >
@@ -568,7 +587,7 @@
               onStart: onReorderStart,
               onEnd: onReorderEnd,
             }}
-            animate:flip={sharedMotion(reducedMotion || demandMorphing)}
+            animate:flip={sharedMotion(reducedMotion || demandMorphing || providerMoving)}
             oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
           >
             <button
@@ -629,7 +648,7 @@
                     onStart: onReorderStart,
                     onEnd: onReorderEnd,
                   }}
-                  animate:flip={sharedMotion(reducedMotion || demandMorphing)}
+                  animate:flip={sharedMotion(reducedMotion || demandMorphing || providerMoving)}
                   oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
                 >
                   <button
