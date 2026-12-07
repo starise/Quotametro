@@ -1,18 +1,13 @@
 use std::time::Duration;
 
-use reqwest::{blocking::Client, StatusCode};
-use serde_json::Value;
+use reqwest::blocking::Client;
 
 use super::OpenRouterError;
+pub use crate::providers::http::JsonResponse as EndpointResponse;
+use crate::providers::http::{self, HttpError};
 
 const CREDITS_URL: &str = "https://openrouter.ai/api/v1/credits";
 const KEY_URL: &str = "https://openrouter.ai/api/v1/key";
-
-#[derive(Debug)]
-pub struct EndpointResponse {
-    pub status: StatusCode,
-    pub body: Value,
-}
 
 pub struct OpenRouterClient {
     client: Client,
@@ -30,14 +25,8 @@ impl OpenRouterClient {
         key_url: &str,
         timeout: Duration,
     ) -> Result<Self, OpenRouterError> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(timeout)
-            .user_agent(concat!("Quotametro/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|_| OpenRouterError::ConnectionFailed)?;
         Ok(Self {
-            client,
+            client: http::client(timeout).map_err(|_| OpenRouterError::ConnectionFailed)?,
             credits_url: credits_url.to_owned(),
             key_url: key_url.to_owned(),
         })
@@ -57,29 +46,11 @@ impl OpenRouterClient {
         api_key: &str,
         endpoint: &str,
     ) -> Result<EndpointResponse, OpenRouterError> {
-        let started = std::time::Instant::now();
-        let response = self
-            .client
-            .get(url)
-            .bearer_auth(api_key)
-            .header("Accept", "application/json")
-            .send()
-            .map_err(|_| {
-                crate::app_warn!("http", "openrouter {endpoint} request failed (transport)");
-                OpenRouterError::ConnectionFailed
-            })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "openrouter {endpoint} HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
-        let text = response
-            .text()
-            .map_err(|_| OpenRouterError::InvalidResponse)?;
-        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-        Ok(EndpointResponse { status, body })
+        let request = http::bearer_get(&self.client, url, api_key);
+        http::send(request, &format!("openrouter {endpoint}")).map_err(|error| match error {
+            HttpError::Transport => OpenRouterError::ConnectionFailed,
+            HttpError::UnreadableBody(_) => OpenRouterError::InvalidResponse,
+        })
     }
 }
 

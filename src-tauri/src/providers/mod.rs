@@ -9,6 +9,7 @@ mod daily_usage;
 mod detection;
 pub mod devin;
 pub mod grok;
+mod http;
 pub mod kimi;
 mod log_usage;
 pub mod minimax;

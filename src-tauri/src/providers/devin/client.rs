@@ -1,17 +1,13 @@
 use std::time::Duration;
 
-use reqwest::{blocking::Client, StatusCode, Url};
-use serde_json::Value;
+use reqwest::{blocking::Client, Url};
 
 use super::{auth::DevinAuth, DevinError};
+pub(super) use crate::providers::http::JsonResponse as DevinResponse;
+use crate::providers::http::{self, HttpError};
 
 const CLOUD_SERVICE: &str = "exa.seat_management_pb.SeatManagementService";
 pub(super) const CLOUD_COMPAT_VERSION: &str = "1.108.2";
-
-pub(super) struct DevinResponse {
-    pub status: StatusCode,
-    pub body: Value,
-}
 
 pub(super) struct DevinClient {
     client: Client,
@@ -23,19 +19,14 @@ impl DevinClient {
     }
 
     fn with_timeout(timeout: Duration) -> Result<Self, DevinError> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(timeout)
-            .user_agent(concat!("Quotametro/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|_| DevinError::ConnectionFailed)?;
-        Ok(Self { client })
+        Ok(Self {
+            client: http::client(timeout).map_err(|_| DevinError::ConnectionFailed)?,
+        })
     }
 
     pub fn fetch_user_status(&self, auth: &DevinAuth) -> Result<DevinResponse, DevinError> {
         let url = user_status_url(auth.effective_api_server_url())?;
-        let started = std::time::Instant::now();
-        let response = self
+        let request = self
             .client
             .post(url)
             .header("Content-Type", "application/json")
@@ -49,22 +40,11 @@ impl DevinClient {
                     "extensionVersion": CLOUD_COMPAT_VERSION,
                     "locale": "en"
                 }
-            }))
-            .send()
-            .map_err(|_| {
-                crate::app_warn!("http", "devin user-status request failed (transport)");
-                DevinError::ConnectionFailed
-            })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "devin user-status HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
-        let text = response.text().map_err(|_| DevinError::InvalidResponse)?;
-        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-        Ok(DevinResponse { status, body })
+            }));
+        http::send(request, "devin user-status").map_err(|error| match error {
+            HttpError::Transport => DevinError::ConnectionFailed,
+            HttpError::UnreadableBody(_) => DevinError::InvalidResponse,
+        })
     }
 }
 
