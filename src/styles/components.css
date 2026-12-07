@@ -166,6 +166,8 @@
     cursor: grabbing !important;
     /* biome-ignore lint/complexity/noImportantStyles: Dragging suppresses selection even on normally selectable controls. */
     user-select: none !important;
+    /* Scroll anchoring would jump the panel by a card's height when one moves above the viewport. */
+    overflow-anchor: none;
   }
 
   .screen-cross-link {

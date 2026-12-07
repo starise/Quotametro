@@ -195,13 +195,11 @@ function makeLift(source: HTMLElement, start: ReorderPoint) {
   const offsetY = Math.min(Math.max(0, start.y - rect.top), rect.height);
   const move = (point: ReorderPoint) => {
     const insetX = rect.width + 12 <= window.innerWidth ? 6 : 0;
-    const insetY = rect.height + 12 <= window.innerHeight ? 6 : 0;
     const maxLeft = Math.max(insetX, window.innerWidth - rect.width - insetX);
-    const maxTop = Math.max(insetY, window.innerHeight - rect.height - insetY);
     const left = Math.min(maxLeft, Math.max(insetX, point.x - offsetX));
-    const top = Math.min(maxTop, Math.max(insetY, point.y - offsetY));
     lift.style.left = `${left}px`;
-    lift.style.top = `${top}px`;
+    // Clamp the grabbed point, not the card: a card taller than the free space would pin to the top.
+    lift.style.top = `${Math.min(window.innerHeight, Math.max(0, point.y)) - offsetY}px`;
   };
   move(start);
   return { lift, move, remove: () => layer.remove() };
@@ -297,6 +295,14 @@ export function pointerReorder(node: HTMLElement, initialOptions: PointerReorder
         if (node.hasPointerCapture(pointerId)) node.releasePointerCapture(pointerId);
       } catch {
         // The source can be replaced while crossing between keyed sections.
+      }
+      if (dragging && !cancelled) {
+        // A fast drop lands while the source's FLIP still holds its old slot. Cancel, not finish:
+        // Svelte's first animation is a placeholder whose end state is that old slot.
+        syncSource();
+        for (const element of [currentSource, currentSource?.parentElement]) {
+          for (const animation of element?.getAnimations?.() ?? []) animation.cancel();
+        }
       }
       currentSource?.classList.remove('reorder-source');
       lift?.remove();

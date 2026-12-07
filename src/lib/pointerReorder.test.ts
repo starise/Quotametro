@@ -220,7 +220,8 @@ describe('pointer reorder interaction', () => {
     expect(lift.querySelector('button')).toHaveAttribute('tabindex', '-1');
     expect(lift.querySelector('button')).not.toHaveAttribute('autofocus');
     expect(Number.parseFloat(lift.style.left)).toBeLessThanOrEqual(window.innerWidth - 200);
-    expect(Number.parseFloat(lift.style.top)).toBeLessThanOrEqual(window.innerHeight - 40);
+    // The grabbed point (20px into the card) stays at the window edge.
+    expect(Number.parseFloat(lift.style.top)).toBe(window.innerHeight - 20);
 
     await fireEvent.pointerMove(window, {
       pointerId: 1,
@@ -229,7 +230,7 @@ describe('pointer reorder interaction', () => {
       clientY: -500,
     });
     expect(Number.parseFloat(lift.style.left)).toBeGreaterThanOrEqual(0);
-    expect(Number.parseFloat(lift.style.top)).toBeGreaterThanOrEqual(0);
+    expect(Number.parseFloat(lift.style.top)).toBe(-20);
     await fireEvent.pointerUp(window, { pointerId: 1, pointerType: 'mouse' });
     expect(document.querySelector('.pointer-reorder-layer')).toBeNull();
     action.destroy();
