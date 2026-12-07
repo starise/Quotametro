@@ -83,11 +83,17 @@ pub fn read_windows_credential(target: &str) -> Result<Option<Vec<u8>>, String> 
     }
     let value = unsafe {
         let credential_ref = &*credential;
-        let bytes = slice::from_raw_parts(
-            credential_ref.CredentialBlob,
-            credential_ref.CredentialBlobSize as usize,
-        )
-        .to_vec();
+        // Empty secrets come back as a null blob, which from_raw_parts must never see.
+        let bytes =
+            if credential_ref.CredentialBlob.is_null() || credential_ref.CredentialBlobSize == 0 {
+                Vec::new()
+            } else {
+                slice::from_raw_parts(
+                    credential_ref.CredentialBlob,
+                    credential_ref.CredentialBlobSize as usize,
+                )
+                .to_vec()
+            };
         CredFree(credential.cast());
         bytes
     };
@@ -452,5 +458,39 @@ mod tests {
         assert!(super::read_owned_password(&service, account)
             .unwrap()
             .is_none());
+    }
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn reads_empty_windows_credential_as_empty_value() {
+        use std::ptr;
+        use windows_sys::Win32::Security::Credentials::{
+            CredDeleteW, CredWriteW, CREDENTIALW, CRED_PERSIST_SESSION, CRED_TYPE_GENERIC,
+        };
+
+        let target = format!(
+            "com.andreabrandi.quotametro.empty-credential-test.{}",
+            std::process::id()
+        );
+        let wide = target.encode_utf16().chain(Some(0)).collect::<Vec<_>>();
+        let credential = CREDENTIALW {
+            Flags: 0,
+            Type: CRED_TYPE_GENERIC,
+            TargetName: wide.as_ptr().cast_mut(),
+            Comment: ptr::null_mut(),
+            LastWritten: Default::default(),
+            CredentialBlobSize: 0,
+            CredentialBlob: ptr::null_mut(),
+            Persist: CRED_PERSIST_SESSION,
+            AttributeCount: 0,
+            Attributes: ptr::null_mut(),
+            TargetAlias: ptr::null_mut(),
+            UserName: ptr::null_mut(),
+        };
+        assert_ne!(unsafe { CredWriteW(&credential, 0) }, 0);
+
+        let result = super::read_windows_credential(&target);
+        unsafe { CredDeleteW(wide.as_ptr(), CRED_TYPE_GENERIC, 0) };
+
+        assert_eq!(result, Ok(Some(Vec::new())));
     }
 }
