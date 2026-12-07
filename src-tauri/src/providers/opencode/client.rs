@@ -30,7 +30,7 @@ impl OpenCodeClient {
         let request = http::bearer_get(&self.client, &self.usage_url, api_key);
         match http::send(request, "opencode go usage") {
             Ok(response) => Ok(response),
-            Err(HttpError::Transport) => Err(OpenCodeError::ConnectionFailed),
+            Err(HttpError::Transport { .. }) => Err(OpenCodeError::ConnectionFailed),
             // The mapper classifies the status, so an unreadable body is not an error here.
             Err(HttpError::UnreadableBody(status)) => Ok(UsageResponse {
                 status,

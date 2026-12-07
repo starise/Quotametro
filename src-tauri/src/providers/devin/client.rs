@@ -42,7 +42,7 @@ impl DevinClient {
                 }
             }));
         http::send(request, "devin user-status").map_err(|error| match error {
-            HttpError::Transport => DevinError::ConnectionFailed,
+            HttpError::Transport { .. } => DevinError::ConnectionFailed,
             HttpError::UnreadableBody(_) => DevinError::InvalidResponse,
         })
     }

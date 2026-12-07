@@ -411,9 +411,10 @@ mod tests {
     }
 
     fn provider_for(hosts: &[&str]) -> KimiProvider {
+        // Windows retries a refused localhost connection for about two seconds.
         KimiProvider::with_dependencies(
             auth(Some("secret")),
-            KimiClient::for_test_hosts(hosts, Duration::from_secs(1)),
+            KimiClient::for_test_hosts(hosts, Duration::from_secs(5)),
         )
     }
 
@@ -441,6 +442,22 @@ mod tests {
         assert!(provider.refresh().is_ok());
         assert_eq!(first.load(Ordering::SeqCst), 1);
         assert_eq!(second.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn timeout_does_not_switch_host() {
+        let silent = TcpListener::bind("127.0.0.1:0").unwrap();
+        let silent_url = format!("http://{}", silent.local_addr().unwrap());
+        let (second_url, second) = serve_counting(200, QUOTA_BODY);
+        let error = KimiProvider::with_dependencies(
+            auth(Some("secret")),
+            KimiClient::for_test_hosts(&[&silent_url, &second_url], Duration::from_millis(300)),
+        )
+        .refresh()
+        .unwrap_err();
+        assert_eq!(error.kind(), ProviderErrorKind::Network);
+        assert_eq!(second.load(Ordering::SeqCst), 0);
+        drop(silent);
     }
 
     #[test]
