@@ -58,7 +58,7 @@ unset APPIMAGE_EXTRACT_AND_RUN
 package_name="$(dpkg-deb --field "${deb}" Package)"
 package_architecture="$(dpkg-deb --field "${deb}" Architecture)"
 runner_architecture="$(dpkg --print-architecture)"
-test "${package_name}" = 'open-quota' || {
+test "${package_name}" = 'quotametro' || {
   echo "Unexpected Debian package name: ${package_name}" >&2
   exit 1
 }
