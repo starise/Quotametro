@@ -105,20 +105,6 @@ impl DailyUsageAccumulator {
         self.add_internal(date, tokens, Some(cost), family, Some(variant), true);
     }
 
-    /// Adds variant usage whose dollar cost was recorded exactly by the source.
-    #[allow(dead_code)]
-    pub fn add_exact_variant(
-        &mut self,
-        date: NaiveDate,
-        tokens: u64,
-        cost: f64,
-        family: &str,
-        variant: &str,
-    ) {
-        let variant = normalized_model_name(variant);
-        self.add_internal(date, tokens, Some(cost), family, Some(variant), false);
-    }
-
     fn add_internal(
         &mut self,
         date: NaiveDate,
@@ -515,7 +501,7 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2026, 6, 26, 12, 0, 0).unwrap();
         let mut accumulator = DailyUsageAccumulator::default();
         accumulator.add_exact(day(2026, 6, 26), 300, 3.0, "alpha");
-        accumulator.add_exact_variant(day(2026, 6, 25), 700, 7.0, "beta", "beta-2");
+        accumulator.add_exact(day(2026, 6, 25), 700, 7.0, "beta");
 
         let history = accumulator.build(now, "From exact records");
 
