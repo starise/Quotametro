@@ -298,6 +298,14 @@ export function pointerReorder(node: HTMLElement, initialOptions: PointerReorder
       } catch {
         // The source can be replaced while crossing between keyed sections.
       }
+      if (dragging && !cancelled) {
+        // A fast drop lands while the source's FLIP still holds its old slot. Cancel, not finish:
+        // Svelte's first animation is a placeholder whose end state is that old slot.
+        syncSource();
+        for (const element of [currentSource, currentSource?.parentElement]) {
+          for (const animation of element?.getAnimations?.() ?? []) animation.cancel();
+        }
+      }
       currentSource?.classList.remove('reorder-source');
       lift?.remove();
       document.documentElement.classList.remove('is-reordering');
