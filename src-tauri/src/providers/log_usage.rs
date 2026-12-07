@@ -130,8 +130,8 @@ where
         }
     }
 
-    let content = match fs::read_to_string(path) {
-        Ok(content) => content,
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
         Err(_) => {
             crate::logging::local_usage_file_failed(provider_id, path);
             storage.remove_log_events(provider_id, path)?;
@@ -140,7 +140,8 @@ where
     };
     crate::logging::local_usage_file_recovered(provider_id, path);
     crate::app_debug!("cache", "local usage cache miss for {provider_id}");
-    let events = parse(&content);
+    // A partially written multi-byte character only breaks its own line, which the parsers skip.
+    let events = parse(&String::from_utf8_lossy(&bytes));
     let json = serde_json::to_string(&CachedLogEventsRef {
         schema_version,
         events: &events,
@@ -361,11 +362,11 @@ mod tests {
     }
 
     #[test]
-    fn unreadable_text_removes_stale_cache_and_retries_later() {
+    fn unreadable_file_removes_stale_cache_and_retries_later() {
         let directory = tempdir().unwrap();
         let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
         let path = directory.path().join("session.jsonl");
-        fs::write(&path, [0xff, 0xfe]).unwrap();
+        fs::create_dir(&path).unwrap();
         let metadata = fs::metadata(&path).unwrap();
         let fingerprint = LogFileFingerprint::from_metadata(&metadata).unwrap();
         storage
@@ -396,6 +397,7 @@ mod tests {
             None
         );
 
+        fs::remove_dir(&path).unwrap();
         fs::write(&path, "recovered").unwrap();
         assert_eq!(
             load_or_parse_log(&storage, "test", &path, 1, None, |content| {
@@ -404,6 +406,37 @@ mod tests {
             .unwrap(),
             Some(vec!["recovered".to_owned()])
         );
+    }
+
+    #[test]
+    fn invalid_utf8_line_does_not_drop_the_valid_lines() {
+        let directory = tempdir().unwrap();
+        let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
+        let path = directory.path().join("session.jsonl");
+        fs::write(&path, b"{\"n\":1}\n{\"n\":\"\xe2\x82\"}\n{\"n\":2}\n").unwrap();
+        let parse = |content: &str| {
+            content
+                .lines()
+                .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                .filter_map(|value| value["n"].as_u64())
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(
+            load_or_parse_log(&storage, "test", &path, 1, None, parse).unwrap(),
+            Some(vec![1, 2])
+        );
+        let fingerprint = LogFileFingerprint::from_metadata(&fs::metadata(&path).unwrap()).unwrap();
+        assert!(storage
+            .load_log_events(
+                "test",
+                &path,
+                fingerprint.size,
+                fingerprint.modified_nanos,
+                None
+            )
+            .unwrap()
+            .is_some());
     }
 
     #[test]
