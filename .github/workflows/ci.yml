@@ -36,7 +36,11 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm verify:frontend
+      - name: Check project contracts
+        run: pnpm check:repo
+
+      - name: Check frontend
+        run: pnpm check:web
 
       - name: Install Chromium for browser tests
         run: pnpm exec playwright install --with-deps --only-shell chromium
@@ -96,8 +100,8 @@ jobs:
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify Rust
-        run: pnpm verify:rust
+      - name: Check Rust
+        run: pnpm check:rust
 
       - name: Test Windows Credential Manager integration
         if: runner.os == 'Windows'

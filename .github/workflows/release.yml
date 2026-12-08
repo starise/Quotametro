@@ -116,13 +116,13 @@ jobs:
           workspaces: src-tauri -> target
 
       - name: Validate release tag
-        run: node scripts/verify/verify-versions.js "$RELEASE_TAG"
+        run: node scripts/check/versions.js "$RELEASE_TAG"
 
       - name: Install frontend dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Verify project
-        run: pnpm verify
+      - name: Check project
+        run: pnpm check
 
   prepare-release:
     name: Prepare draft release

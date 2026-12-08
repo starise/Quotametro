@@ -36,7 +36,7 @@ Report security vulnerabilities privately, as described in [SECURITY.md](SECURIT
 git clone https://github.com/starise/Quotametro.git
 cd Quotametro
 pnpm install --frozen-lockfile
-pnpm tauri dev
+pnpm dev
 ```
 
 The Rust development profile keeps source locations in backtraces. For full debugger
@@ -48,7 +48,7 @@ Use a dedicated PowerShell terminal so LLD gets its own Cargo cache.
 ```powershell
 $env:CARGO_TARGET_DIR = Join-Path $PWD 'src-tauri\target\lld-dev'
 $env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER = Join-Path (rustc --print sysroot) 'lib\rustlib\x86_64-pc-windows-msvc\bin\rust-lld.exe'
-pnpm tauri dev
+pnpm dev
 ```
 
 ### Checks
@@ -56,20 +56,25 @@ pnpm tauri dev
 Before opening a pull request, run:
 
 ```sh
-pnpm verify
+pnpm check
 ```
 
-It runs `pnpm verify:frontend` (version, brand, contract, and icon checks, lint, type checks, unit
-tests, and the frontend build) and `pnpm verify:rust` (format, Clippy, and Rust tests). Run
-`pnpm test:e2e` when you change browser interactions such as keyboard navigation, focus, or drag
-and drop.
+It runs three groups, which you can also run on their own while you work:
+
+- `pnpm check:repo`: version, brand, icon, and TypeScript–Rust contract checks. Run it after a
+  version bump, after `pnpm icons`, or when you add a Tauri command or a provider.
+- `pnpm check:web`: lint, type checks, unit tests, and the frontend build.
+- `pnpm check:rust`: format, Clippy, and Rust tests.
+
+Run `pnpm test:e2e` when you change browser interactions such as keyboard navigation, focus, or
+drag and drop. `pnpm format` formats both the frontend and the Rust code.
 
 ### Build
 
 ```sh
-pnpm build:installer             # Windows
-pnpm build:linux                 # Linux
-pnpm tauri build --bundles dmg   # macOS
+pnpm bundle:windows
+pnpm bundle:linux
+pnpm bundle:macos
 ```
 
 ## Commit messages
