@@ -1,3 +1,5 @@
+tag_prefix = "v"
+
 [git_hooks.commit-msg]
 script = '''
 #!/bin/sh
@@ -5,6 +7,27 @@ set -eu
 if git rev-parse --quiet --verify MERGE_HEAD >/dev/null; then
     exit 0
 fi
+# Bytes in the C locale, minus UTF-8 continuation bytes, count characters.
+LC_ALL=C awk '
+/^# -+ >8 -+$/ { exit }
+/^#/ { next }
+{
+    line = $0
+    width = length(line) - gsub(/[\200-\277]/, "", line)
+    word = $0
+    sub(/^[ \t]+/, "", word)
+    header = !seen++
+}
+width > 72 && (header || (word ~ / / && word !~ /:\/\//)) {
+    printf "Line %d has %d characters:\n  %s\n", FNR, width, $0 > "/dev/stderr"
+    wide = 1
+}
+END {
+    if (wide) {
+        print "Keep the header and each body line within 72 characters. Only a line with a URL or a single unbroken word may be longer." > "/dev/stderr"
+        exit 1
+    }
+}' "$1"
 if ! command -v mise >/dev/null 2>&1; then
     printf '%s\n' "Mise is required on the Git client's PATH. Run repo-setup for local bootstrap." >&2
     exit 1
