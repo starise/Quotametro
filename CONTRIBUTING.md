@@ -81,11 +81,14 @@ pnpm bundle:macos
 
 - Keep each commit to one logical change. Use Conventional Commits with a
   lowercase type: `build`, `chore`, `ci`, `docs`, `feat`, `fix`, `perf`,
-  `refactor`, `revert`, `style`, or `test`. Use a scope when it helps,
-  reusing the scopes already in the history.
+  `refactor`, `revert`, `style`, or `test`. Choose the type by what the
+  change does, not by the file format. Use a scope when it helps, reusing
+  the scopes already in the history.
 - Write an English imperative subject, normally starting lowercase and ending
   without a period. Aim for 50 characters after the prefix and cap the
-  complete header at 72. Add a body when it adds context and wrap it at 72
+  complete header at 72. The header is usually enough. Add a body only for
+  important context that the diff does not show, such as a reason given in
+  the task. Never summarize the diff or invent a reason. Wrap the body at 72
   characters, keeping URLs and inseparable identifiers intact.
 - A change is breaking when users must change how they call, configure, or
   depend on the project, for example by removing or renaming a public
@@ -98,10 +101,14 @@ pnpm bundle:macos
 
 Name branches `<type>/<short-description>` in lowercase kebab-case, using
 the commit types above, for example `fix/hook-path-detection`. Start each
-branch from the up-to-date default branch.
+branch from the up-to-date default branch. When the maintainer asks,
+commit a change that needs no review, such as notes or planning, directly
+to the default branch.
 
-Keep each pull request to one focused change. Independent pull requests
-proceed in parallel. A dependent one starts after the one it needs lands.
+Keep each pull request to one focused change. Split off only parts that are
+useful on their own. If only one change needs a test, doc, or refactor, keep
+them in the same pull request. Independent pull requests proceed in
+parallel. A dependent one starts after the one it needs lands.
 
 - Explain the problem and the chosen solution.
 - Add or update tests when behavior changes.
@@ -113,8 +120,15 @@ Squash-merge pull requests. Title each with a commit header that summarizes
 the branch, using the type of its most significant change and `!` when any
 change is breaking. The title becomes the header of the commit that lands,
 so leave room within the cap for a suffix such as ` (#123)`. The description
-becomes its body. When integrating locally, run `git merge --squash` and
-commit with the same message.
+stays on the pull request for review. Explain briefly why the change is
+needed if the title and diff do not make it clear. Mention a constraint or
+rejected approach only if it explains a choice in this change. The
+description must make sense without opening links. Never invent any of
+this. The branch commits become the body of the commit that lands, so keep
+each one a meaningful step. Before merging, fold fixups with
+`git rebase --autosquash` and force push the branch, then merge without
+editing the message. When integrating locally, run `git merge --squash` and
+commit with the same title and the branch commit messages as the body.
 
 By contributing, you agree that your contribution is licensed under the repository's
 [MIT License](LICENSE).
