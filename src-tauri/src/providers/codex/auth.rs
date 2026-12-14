@@ -6,6 +6,7 @@ use std::{
 use serde_json::Value;
 
 use super::CodexError;
+use crate::provider_environment::home_directory;
 use crate::{
     hashing::sha256_hex,
     providers::{credential_store, json::jwt_claims},
@@ -134,7 +135,8 @@ pub(super) fn load_from_path(path: &Path) -> Result<CodexAuthState, CodexError> 
 }
 
 fn auth_sources() -> Vec<AuthSource> {
-    let codex_home = configured_codex_home().unwrap_or_else(|| home_directory().join(".codex"));
+    let codex_home = configured_codex_home()
+        .unwrap_or_else(|| home_directory().unwrap_or_default().join(".codex"));
     let mode = fs::read_to_string(codex_home.join("config.toml"))
         .map(|config| credentials_store_mode(&config))
         .unwrap_or(CredentialsStoreMode::File);
@@ -246,13 +248,6 @@ fn decode_windows_keyring_password(blob: &[u8]) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
 fn configured_codex_home() -> Option<PathBuf> {
     crate::provider_environment::value("CODEX_HOME")
         .filter(|value| !value.is_empty())
@@ -260,7 +255,10 @@ fn configured_codex_home() -> Option<PathBuf> {
 }
 
 pub fn auth_paths() -> Vec<PathBuf> {
-    candidate_paths(&home_directory(), configured_codex_home().as_deref())
+    candidate_paths(
+        &home_directory().unwrap_or_default(),
+        configured_codex_home().as_deref(),
+    )
 }
 
 fn candidate_paths(home: &Path, codex_home: Option<&Path>) -> Vec<PathBuf> {

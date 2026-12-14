@@ -9,6 +9,7 @@ use serde_json::Value;
 use zeroize::{Zeroize, Zeroizing};
 
 use super::{database::open_read_only, OpenCodeError};
+use crate::provider_environment::{expand_home, home_directory};
 
 const MAX_AUTH_FILE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_DATABASE: &str = "opencode.db";
@@ -22,7 +23,10 @@ pub(crate) struct OpenCodePaths {
 
 impl OpenCodePaths {
     pub(crate) fn new() -> Self {
-        Self::from_environment(|name| std::env::var(name).ok(), &home_directory())
+        Self::from_environment(
+            |name| std::env::var(name).ok(),
+            &home_directory().unwrap_or_default(),
+        )
     }
 
     fn from_environment(
@@ -174,26 +178,6 @@ fn active_database(data_directory: &Path, configured: Option<String>) -> Option<
         Some(name) => Some(data_directory.join(name)),
         None => Some(data_directory.join(DEFAULT_DATABASE)),
     }
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
-fn expand_home(value: &str, home_directory: &Path) -> PathBuf {
-    if value == "~" {
-        return home_directory.to_path_buf();
-    }
-    if let Some(relative) = value
-        .strip_prefix("~/")
-        .or_else(|| value.strip_prefix("~\\"))
-    {
-        return home_directory.join(relative);
-    }
-    PathBuf::from(value)
 }
 
 fn non_empty(value: String) -> Option<String> {

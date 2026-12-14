@@ -39,14 +39,8 @@ fn grok_home(home: &Path, configured_home: Option<&str>) -> PathBuf {
 }
 
 fn resolved_grok_home() -> PathBuf {
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default();
-    let configured = std::env::var("GROK_HOME")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty());
+    let home = crate::provider_environment::home_directory().unwrap_or_default();
+    let configured = crate::provider_environment::value("GROK_HOME");
     grok_home(&home, configured.as_deref())
 }
 

@@ -296,10 +296,7 @@ fn state_database_paths() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("QUOTAMETRO_CURSOR_STATE_DB").map(PathBuf::from) {
         return vec![path];
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = crate::provider_environment::home_directory().unwrap_or_default();
     let mut paths = Vec::new();
     if let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) {
         paths.push(app_data.join("Cursor/User/globalStorage/state.vscdb"));

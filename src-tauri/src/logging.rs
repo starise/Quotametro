@@ -102,7 +102,7 @@ fn default_log_directory() -> PathBuf {
     }
     #[cfg(target_os = "macos")]
     {
-        return home_directory()
+        return crate::provider_environment::home_directory()
             .unwrap_or_else(std::env::temp_dir)
             .join("Library")
             .join("Logs")
@@ -112,20 +112,16 @@ fn default_log_directory() -> PathBuf {
     {
         return std::env::var_os("XDG_STATE_HOME")
             .map(PathBuf::from)
-            .or_else(|| home_directory().map(|home| home.join(".local").join("state")))
+            .or_else(|| {
+                crate::provider_environment::home_directory()
+                    .map(|home| home.join(".local").join("state"))
+            })
             .unwrap_or_else(std::env::temp_dir)
             .join("quotametro")
             .join("logs");
     }
     #[allow(unreachable_code)]
     std::env::temp_dir().join("Quotametro").join("logs")
-}
-
-#[cfg(not(target_os = "windows"))]
-fn home_directory() -> Option<PathBuf> {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
 }
 
 pub fn local_usage_file_failed(provider_id: &str, path: &Path) {

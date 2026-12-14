@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
+use crate::provider_environment::{expand_home, home_directory, value as env_text};
 use crate::providers::json::number;
 use crate::{
     models::UsageHistory,
@@ -118,7 +119,7 @@ pub fn scan_local_usage(
 }
 
 fn discover_files(configured_roots: &[PathBuf], include_standard_roots: bool) -> Vec<PathBuf> {
-    let home = home_directory();
+    let home = home_directory().unwrap_or_default();
     let mut roots = if include_standard_roots {
         let config = env_text("CLAUDE_CONFIG_DIR");
         let xdg = env_text("XDG_CONFIG_HOME");
@@ -221,30 +222,6 @@ fn child_directories(path: &Path) -> Vec<PathBuf> {
         .collect::<Vec<_>>();
     directories.sort();
     directories
-}
-
-fn env_text(name: &str) -> Option<String> {
-    crate::provider_environment::value(name)
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
-fn expand_home(value: &str, home: &Path) -> PathBuf {
-    if value == "~" {
-        return home.to_path_buf();
-    }
-    if let Some(rest) = value
-        .strip_prefix("~/")
-        .or_else(|| value.strip_prefix("~\\"))
-    {
-        return home.join(rest);
-    }
-    PathBuf::from(value)
 }
 
 pub fn parse_jsonl(content: &str) -> Vec<ClaudeTokenEvent> {

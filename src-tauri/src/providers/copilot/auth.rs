@@ -16,7 +16,8 @@ use zeroize::Zeroizing;
 #[cfg(target_os = "macos")]
 use crate::providers::credential_store::read_generic_password;
 use crate::{
-    child_process::background_command, providers::credential_store::decode_go_keyring_value,
+    child_process::background_command, provider_environment::home_directory,
+    providers::credential_store::decode_go_keyring_value,
 };
 
 const GH_KEYRING_SERVICE: &str = "gh:github.com";
@@ -133,7 +134,7 @@ struct AuthPaths {
 
 impl AuthPaths {
     fn discover() -> Self {
-        let home = home_directory();
+        let home = home_directory().unwrap_or_default();
         let mut editor_directories = Vec::new();
         if let Some(xdg) = environment_path("XDG_CONFIG_HOME") {
             push_unique(&mut editor_directories, xdg.join("github-copilot"));
@@ -428,13 +429,6 @@ fn environment_path(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
 }
 
 fn push_unique(paths: &mut Vec<PathBuf>, path: PathBuf) {
