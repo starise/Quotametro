@@ -1,11 +1,8 @@
 use std::{
     fs,
-    io::{Read, Write},
-    net::TcpListener,
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
-    thread,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use chrono::{TimeZone, Utc};
@@ -18,7 +15,10 @@ use super::{
 use crate::{
     models::{ProviderErrorKind, ProviderSnapshot, StatusTone, UsageHistory, UsagePeriod},
     pricing::PricingStore,
-    providers::UsageProvider,
+    providers::{
+        test_http::{self, FakeServer, Response},
+        UsageProvider,
+    },
     storage::Storage,
 };
 
@@ -385,10 +385,7 @@ fn credential_probe_and_missing_login_are_typed() {
 }
 
 struct TestServer {
-    base: String,
-    requests: Arc<Mutex<Vec<String>>>,
-    handle: thread::JoinHandle<usize>,
-    expected: usize,
+    server: FakeServer,
     _guard: MutexGuard<'static, ()>,
 }
 
@@ -400,99 +397,32 @@ impl TestServer {
         let guard = TEST_SERVER_LOCK
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let captured = requests.clone();
-        let handle = thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(20);
-            let mut handled = 0;
-            while handled < expected && Instant::now() < deadline {
-                let (mut stream, _) = match listener.accept() {
-                    Ok(connection) => connection,
-                    Err(_) => {
-                        thread::sleep(Duration::from_millis(5));
-                        continue;
-                    }
-                };
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let request = read_request(&mut stream);
-                let has_complete_request_line = request
-                    .lines()
-                    .next()
-                    .is_some_and(|line| line.split_whitespace().count() >= 3);
-                if !has_complete_request_line {
-                    continue;
-                }
-                captured.lock().unwrap().push(request.clone());
-                let (status, body) = handler(&request);
-                let response = format!(
-                    "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                stream.write_all(response.as_bytes()).unwrap();
-                handled += 1;
-            }
-            handled
+        let server = test_http::serve(expected, move |request| {
+            let (status, body) = handler(request);
+            Response::new(status, body)
         });
         Self {
-            base: format!("http://{address}"),
-            requests,
-            handle,
-            expected,
+            server,
             _guard: guard,
         }
     }
 
     fn client(&self) -> GrokClient {
         GrokClient::for_test(
-            &format!("{}/credits", self.base),
-            &format!("{}/settings", self.base),
-            &format!("{}/token", self.base),
+            &format!("{}/credits", self.server.url),
+            &format!("{}/settings", self.server.url),
+            &format!("{}/token", self.server.url),
             Duration::from_secs(15),
         )
     }
 
     fn requests(&self) -> Vec<String> {
-        self.requests.lock().unwrap().clone()
+        self.server.requests()
     }
 
     fn finish(self) {
-        assert_eq!(self.handle.join().unwrap(), self.expected);
+        self.server.finish();
     }
-}
-
-fn read_request(stream: &mut impl Read) -> String {
-    let mut request = Vec::new();
-    loop {
-        let mut chunk = [0_u8; 2048];
-        let Ok(count) = stream.read(&mut chunk) else {
-            break;
-        };
-        if count == 0 {
-            break;
-        }
-        request.extend_from_slice(&chunk[..count]);
-        let text = String::from_utf8_lossy(&request);
-        let Some(header_end) = text.find("\r\n\r\n") else {
-            continue;
-        };
-        let content_length = text[..header_end]
-            .lines()
-            .find_map(|line| {
-                line.to_ascii_lowercase()
-                    .strip_prefix("content-length: ")
-                    .and_then(|value| value.parse::<usize>().ok())
-            })
-            .unwrap_or(0);
-        if request.len() >= header_end + 4 + content_length {
-            break;
-        }
-    }
-    String::from_utf8_lossy(&request).into_owned()
 }
 
 fn header(request: &str, expected_name: &str) -> Option<String> {

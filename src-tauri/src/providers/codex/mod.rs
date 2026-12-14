@@ -382,21 +382,17 @@ impl crate::providers::UsageProvider for CodexProvider {
 
 #[cfg(test)]
 mod account_tests {
-    use std::{
-        fs,
-        io::{BufRead, BufReader, Write},
-        net::TcpListener,
-        sync::Arc,
-        thread,
-        time::Duration,
-    };
+    use std::{fs, sync::Arc, time::Duration};
 
     use tempfile::tempdir;
 
     use super::{validate_account_identity, CodexClient, CodexError, CodexProvider};
     use crate::{
         pricing::PricingStore,
-        providers::{test_http::serve_once, CacheIdentity, UsageProvider},
+        providers::{
+            test_http::{self, serve_once, Response},
+            CacheIdentity, UsageProvider,
+        },
         storage::Storage,
     };
 
@@ -441,41 +437,20 @@ mod account_tests {
         let replacement = r#"{"tokens":{"access_token":"new-access","account_id":"login-a"}}"#;
         fs::write(&path, original).unwrap();
         let mut auth = super::auth::load_from_path(&path).unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let usage = format!("http://{}", listener.local_addr().unwrap());
         let server_path = path.clone();
-        let server = thread::spawn(move || {
-            for (token, status, body) in [
-                ("old-access", "401 Unauthorized", "{}"),
-                (
-                    "new-access",
-                    "200 OK",
+        let mut first = true;
+        let server = test_http::serve(2, move |_| {
+            if std::mem::take(&mut first) {
+                fs::write(&server_path, replacement).unwrap();
+                Response::new(401, "{}")
+            } else {
+                Response::new(
+                    200,
                     r#"{"rate_limit":{"primary_window":{"used_percent":25,"reset_after_seconds":60}}}"#,
-                ),
-            ] {
-                let (mut stream, _) = listener.accept().unwrap();
-                stream
-                    .set_read_timeout(Some(Duration::from_secs(2)))
-                    .unwrap();
-                let headers: Vec<_> = BufReader::new(&stream)
-                    .lines()
-                    .map(Result::unwrap)
-                    .take_while(|line| !line.is_empty())
-                    .collect();
-                assert!(headers.iter().any(
-                    |line| line.eq_ignore_ascii_case(&format!("Authorization: Bearer {token}"))
-                ));
-                if token == "old-access" {
-                    fs::write(&server_path, replacement).unwrap();
-                }
-                write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
                 )
-                .unwrap();
             }
         });
+        let usage = server.url.clone();
         let resets = serve_once(200, &[], "{}");
         let provider = CodexProvider {
             account_identity: None,
@@ -494,7 +469,12 @@ mod account_tests {
             .refresh_candidate(&mut auth, chrono::Utc::now(), Some(&identity))
             .unwrap();
 
-        server.join().unwrap();
+        let requests = server.finish();
+        for (request, token) in requests.iter().zip(["old-access", "new-access"]) {
+            assert!(request
+                .lines()
+                .any(|line| line.eq_ignore_ascii_case(&format!("Authorization: Bearer {token}"))));
+        }
         assert_eq!(snapshot.quotas[0].used_percent, 25.0);
         assert_eq!(fs::read_to_string(path).unwrap(), replacement);
     }

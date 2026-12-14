@@ -352,19 +352,16 @@ fn require_usage_success(response: &CopilotResponse) -> Result<(), CopilotError>
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::{Shutdown, TcpListener, TcpStream},
-        sync::{Arc, Mutex},
-        thread,
-        time::{Duration, Instant},
-    };
+    use std::time::{Duration, Instant};
 
     use serde_json::{json, Value};
 
     use crate::{
         models::{MetricSection, MetricValueKind, ProviderErrorKind, QuotaFormat},
-        providers::UsageProvider,
+        providers::{
+            test_http::{self, FakeServer, Response},
+            UsageProvider,
+        },
     };
 
     use super::{
@@ -378,153 +375,25 @@ mod tests {
         body: String,
     }
 
-    struct TestServer {
-        base_url: String,
-        requests: Arc<Mutex<Vec<String>>>,
-        worker: Option<thread::JoinHandle<Result<(), String>>>,
+    fn routing_server(routes: Vec<Route>, expected: usize) -> FakeServer {
+        test_http::serve(expected, move |request| {
+            let path = request.split_whitespace().nth(1).unwrap_or_default();
+            routes
+                .iter()
+                .find(|route| path.contains(&route.path))
+                .map_or_else(
+                    || Response::new(404, "{}"),
+                    |route| Response::new(route.status, route.body.clone()),
+                )
+        })
     }
 
-    impl TestServer {
-        fn finish(mut self) -> Arc<Mutex<Vec<String>>> {
-            let result = self
-                .worker
-                .take()
-                .expect("test server worker should exist")
-                .join()
-                .expect("test server worker should not panic");
-            result.expect("test server should serve every expected request");
-            self.requests.clone()
-        }
-    }
-
-    impl Drop for TestServer {
-        fn drop(&mut self) {
-            if let Some(worker) = self.worker.take() {
-                let _ = worker.join();
-            }
-        }
-    }
-
-    fn accept_before(listener: &TcpListener, deadline: Instant) -> Result<TcpStream, String> {
-        loop {
-            match listener.accept() {
-                Ok((stream, _)) => {
-                    stream.set_nonblocking(false).map_err(|error| {
-                        format!("could not configure test HTTP stream: {error}")
-                    })?;
-                    return Ok(stream);
-                }
-                Err(error)
-                    if error.kind() == std::io::ErrorKind::WouldBlock
-                        && Instant::now() < deadline =>
-                {
-                    thread::sleep(Duration::from_millis(5));
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    return Err("timed out waiting for a test HTTP request".into());
-                }
-                Err(error) => return Err(format!("could not accept test HTTP request: {error}")),
-            }
-        }
-    }
-
-    fn read_request(stream: &mut TcpStream) -> Result<Option<String>, String> {
-        stream
-            .set_read_timeout(Some(Duration::from_secs(1)))
-            .map_err(|error| format!("could not configure test HTTP stream: {error}"))?;
-        let mut bytes = Vec::new();
-        loop {
-            let mut chunk = [0_u8; 1024];
-            let count = stream
-                .read(&mut chunk)
-                .map_err(|error| format!("could not read test HTTP request: {error}"))?;
-            if count == 0 {
-                return Ok(None);
-            }
-            bytes.extend_from_slice(&chunk[..count]);
-            if bytes.windows(4).any(|window| window == b"\r\n\r\n") {
-                return Ok(Some(String::from_utf8_lossy(&bytes).into_owned()));
-            }
-        }
-    }
-
-    fn write_response(stream: &mut TcpStream, status: u16, body: &str) -> Result<(), String> {
-        let response = format!(
-            "HTTP/1.1 {status} Test\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        stream
-            .write_all(response.as_bytes())
-            .and_then(|_| stream.flush())
-            .map_err(|error| format!("could not write test HTTP response: {error}"))?;
-        stream
-            .shutdown(Shutdown::Write)
-            .map_err(|error| format!("could not finish test HTTP response: {error}"))
-    }
-
-    fn routing_server(routes: Vec<Route>, expected: usize) -> TestServer {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let captured = requests.clone();
-        let worker = thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            while captured.lock().unwrap().len() < expected && Instant::now() < deadline {
-                let mut stream = accept_before(&listener, deadline)?;
-                let Some(request) = read_request(&mut stream)? else {
-                    continue;
-                };
-                let Some(path) = request
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .map(str::to_owned)
-                else {
-                    continue;
-                };
-                let route = routes.iter().find(|route| path.contains(&route.path));
-                let (status, body) = route
-                    .map(|route| (route.status, route.body.as_str()))
-                    .unwrap_or((404, "{}"));
-                write_response(&mut stream, status, body)?;
-                captured.lock().unwrap().push(path);
-            }
-            (captured.lock().unwrap().len() == expected)
-                .then_some(())
-                .ok_or_else(|| "test HTTP server received fewer requests than expected".into())
-        });
-        TestServer {
-            base_url: format!("http://{address}"),
-            requests,
-            worker: Some(worker),
-        }
-    }
-
-    fn usage_sequence_server(responses: Vec<(u16, Value)>) -> TestServer {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let address = listener.local_addr().unwrap();
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let captured = requests.clone();
-        let worker = thread::spawn(move || {
-            let deadline = Instant::now() + Duration::from_secs(5);
-            for (status, body) in responses {
-                let mut stream = accept_before(&listener, deadline)?;
-                let Some(request) = read_request(&mut stream)? else {
-                    return Err("test HTTP client disconnected before sending a request".into());
-                };
-                let body = body.to_string();
-                write_response(&mut stream, status, &body)?;
-                captured.lock().unwrap().push(request);
-            }
-            Ok(())
-        });
-        TestServer {
-            base_url: format!("http://{address}"),
-            requests,
-            worker: Some(worker),
-        }
+    fn usage_sequence_server(responses: Vec<(u16, Value)>) -> FakeServer {
+        let mut responses = responses.into_iter();
+        test_http::serve(responses.len(), move |_| {
+            let (status, body) = responses.next().unwrap();
+            Response::new(status, body.to_string())
+        })
     }
 
     fn route(path: &str, status: u16, body: Value) -> Route {
@@ -584,12 +453,12 @@ mod tests {
         token: Option<&str>,
         usage_status: u16,
         body: Value,
-    ) -> (CopilotProvider, TestServer) {
+    ) -> (CopilotProvider, FakeServer) {
         let server = usage_sequence_server(vec![(usage_status, body)]);
         let provider = CopilotProvider::with_dependencies(
             CopilotAuthStore::for_test_token(token),
             CopilotClient::for_test(
-                &server.base_url,
+                &server.url,
                 "http://127.0.0.1:1",
                 "http://127.0.0.1:1/",
                 Duration::from_secs(1),
@@ -602,14 +471,14 @@ mod tests {
         token: Option<&str>,
         routes: Vec<Route>,
         expected: usize,
-    ) -> (CopilotProvider, TestServer) {
+    ) -> (CopilotProvider, FakeServer) {
         let server = routing_server(routes, expected);
         let provider = CopilotProvider::with_dependencies(
             CopilotAuthStore::for_test_token(token),
             CopilotClient::for_test(
-                &format!("{}/copilot_internal/user", server.base_url),
-                &format!("{}/user/orgs?per_page=100", server.base_url),
-                &format!("{}/", server.base_url),
+                &format!("{}/copilot_internal/user", server.url),
+                &format!("{}/user/orgs?per_page=100", server.url),
+                &format!("{}/", server.url),
                 Duration::from_secs(3),
             ),
         );
@@ -619,12 +488,12 @@ mod tests {
     fn sequence_provider(
         tokens: &[&str],
         responses: Vec<(u16, Value)>,
-    ) -> (CopilotProvider, TestServer) {
+    ) -> (CopilotProvider, FakeServer) {
         let server = usage_sequence_server(responses);
         let provider = CopilotProvider::with_dependencies(
             CopilotAuthStore::for_test_tokens(tokens),
             CopilotClient::for_test(
-                &server.base_url,
+                &server.url,
                 "http://127.0.0.1:1",
                 "http://127.0.0.1:1/",
                 Duration::from_secs(1),
@@ -676,7 +545,6 @@ mod tests {
         let requests = server.finish();
 
         assert_eq!(snapshot.plan.as_deref(), Some("Pro"));
-        let requests = requests.lock().unwrap();
         assert_eq!(requests.len(), 2);
         assert!(requests[0]
             .to_ascii_lowercase()
@@ -699,7 +567,7 @@ mod tests {
             let requests = server.finish();
 
             assert_eq!(error.kind(), expected_kind);
-            assert_eq!(requests.lock().unwrap().len(), 1);
+            assert_eq!(requests.len(), 1);
         }
     }
 
@@ -866,8 +734,11 @@ mod tests {
 
         assert!(snapshot.value_metrics.is_empty());
         assert_eq!(provider.cached_org.lock().unwrap().as_deref(), Some("acme"));
-        let requests = requests.lock().unwrap();
-        assert!(!requests.iter().any(|path| path.starts_with("/user/orgs")));
+        assert!(!requests.iter().any(|request| request
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .starts_with("/user/orgs")));
     }
 
     #[test]

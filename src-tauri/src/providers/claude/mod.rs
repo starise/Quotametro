@@ -864,8 +864,6 @@ impl crate::providers::UsageProvider for ClaudeProvider {
 mod tests {
     use std::{
         fs,
-        io::{Read, Write},
-        net::TcpListener,
         sync::{mpsc, Arc},
         thread,
         time::Duration as StdDuration,
@@ -877,6 +875,7 @@ mod tests {
     use crate::{
         models::{ProviderNoticeTone, ProviderSnapshot, UsageHistory},
         pricing::PricingStore,
+        providers::test_http::{self, Response},
         storage::Storage,
     };
 
@@ -895,16 +894,13 @@ mod tests {
         )
     }
 
-    fn write_http_response(stream: &mut impl Write, utilization: u8) {
-        let body = format!(
-            r#"{{"five_hour":{{"utilization":{utilization},"resets_at":"2099-01-01T00:00:00Z"}}}}"#
-        );
-        write!(
-            stream,
-            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
-            body.len()
+    fn usage_response(utilization: u8) -> Response {
+        Response::new(
+            200,
+            format!(
+                r#"{{"five_hour":{{"utilization":{utilization},"resets_at":"2099-01-01T00:00:00Z"}}}}"#
+            ),
         )
-        .unwrap();
     }
 
     #[test]
@@ -1074,43 +1070,23 @@ mod tests {
         )
         .unwrap();
 
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
         let (first_request_tx, first_request_rx) = mpsc::sync_channel(0);
         let (first_response_tx, first_response_rx) = mpsc::sync_channel(0);
-        let server = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut bytes = [0_u8; 4096];
-            let length = stream.read(&mut bytes).unwrap();
-            let request = String::from_utf8_lossy(&bytes[..length]);
-            let authorization = request
-                .lines()
-                .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
-                .and_then(|line| line.split_once(':'))
-                .map(|(_, value)| value.trim().to_owned())
-                .unwrap();
+        let mut first = true;
+        let expected = if login == CliLogin::Renewed { 2 } else { 1 };
+        let server = test_http::serve(expected, move |_| {
+            if !std::mem::take(&mut first) {
+                return usage_response(42);
+            }
             first_request_tx.send(()).unwrap();
             first_response_rx.recv().unwrap();
             if login == CliLogin::SwitchedAccount {
-                write_http_response(&mut stream, 25);
+                usage_response(25)
             } else {
-                write!(
-                    stream,
-                    "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                )
-                .unwrap();
+                Response::new(401, "")
             }
-            if login == CliLogin::Renewed {
-                drop(stream);
-                let (mut stream, _) = listener.accept().unwrap();
-                let length = stream.read(&mut bytes).unwrap();
-                let request = String::from_utf8_lossy(&bytes[..length]).to_ascii_lowercase();
-                assert!(request.starts_with("get /api/oauth/usage "));
-                assert!(request.contains("authorization: bearer new-token\r\n"));
-                write_http_response(&mut stream, 42);
-            }
-            authorization
         });
+        let base = server.url.clone();
 
         let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         let pricing = Arc::new(
@@ -1163,35 +1139,32 @@ mod tests {
                 assert!(matches!(result, Err(ClaudeError::AccountChanged)))
             }
         }
-        assert_eq!(server.join().unwrap(), "Bearer old-token");
+        let requests = server.finish();
+        let authorization = requests[0]
+            .lines()
+            .find(|line| line.to_ascii_lowercase().starts_with("authorization:"))
+            .and_then(|line| line.split_once(':'))
+            .map(|(_, value)| value.trim())
+            .unwrap();
+        assert_eq!(authorization, "Bearer old-token");
+        if login == CliLogin::Renewed {
+            let renewed = requests[1].to_ascii_lowercase();
+            assert!(renewed.starts_with("get /api/oauth/usage "));
+            assert!(renewed.contains("authorization: bearer new-token\r\n"));
+        }
         assert_eq!(
             fs::read_to_string(credential_path).unwrap(),
             expected_credentials
         );
     }
 
-    /// Serves one canned JSON body per connection, in order, and returns each request's head.
-    fn serve_json(bodies: Vec<String>) -> (String, thread::JoinHandle<Vec<String>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let server = thread::spawn(move || {
-            bodies
-                .into_iter()
-                .map(|body| {
-                    let (mut stream, _) = listener.accept().unwrap();
-                    let mut bytes = [0_u8; 4096];
-                    let length = stream.read(&mut bytes).unwrap();
-                    write!(
-                        stream,
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
-                        body.len()
-                    )
-                    .unwrap();
-                    String::from_utf8_lossy(&bytes[..length]).to_ascii_lowercase()
-                })
-                .collect()
+    /// Serves one canned JSON body per connection, in order.
+    fn serve_json(bodies: Vec<String>) -> (String, test_http::FakeServer) {
+        let mut bodies = bodies.into_iter();
+        let server = test_http::serve(bodies.len(), move |_| {
+            Response::new(200, bodies.next().unwrap())
         });
-        (base, server)
+        (server.url.clone(), server)
     }
 
     fn scoped_provider(directory: &std::path::Path) -> ClaudeProvider {
@@ -1252,7 +1225,7 @@ mod tests {
                 "2099-02-01T00:00:00+00:00"
             );
         }
-        let requests = server.join().unwrap();
+        let requests = server.finish();
         let targets = requests
             .iter()
             .map(|request| request.split_whitespace().nth(1).unwrap())
@@ -1265,9 +1238,9 @@ mod tests {
                 "/api/oauth/usage"
             ]
         );
-        assert!(requests
-            .iter()
-            .all(|request| request.contains("user-agent: claude-cli/9.9.9 (external, cli)\r\n")));
+        assert!(requests.iter().all(|request| request
+            .to_ascii_lowercase()
+            .contains("user-agent: claude-cli/9.9.9 (external, cli)\r\n")));
     }
     #[test]
     fn a_claim_spends_the_listed_grant_for_the_profile_organization() {
@@ -1284,11 +1257,11 @@ mod tests {
         );
 
         assert_eq!(outcome, ResetClaimOutcome::Success);
-        let requests = server.join().unwrap();
-        assert!(requests[0].starts_with("get /api/oauth/usage?cedar_ember=1&skip_spend=1 "));
-        assert!(requests[1].starts_with("get /api/oauth/profile "));
+        let requests = server.finish();
+        assert!(requests[0].starts_with("GET /api/oauth/usage?cedar_ember=1&skip_spend=1 "));
+        assert!(requests[1].starts_with("GET /api/oauth/profile "));
         assert!(requests[2].starts_with(
-            "post /api/organizations/0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9/reset_rate_limits "
+            "POST /api/organizations/0a1b2c3d-4e5f-6071-8293-a4b5c6d7e8f9/reset_rate_limits "
         ));
         assert!(requests[2].ends_with(
             r#"{"grant_id":"full-reset-2611","program":"cedar_ember","request_id":"request-1"}"#
@@ -1310,7 +1283,7 @@ mod tests {
             provider.claim_reset(&ClaudeOAuthConfig::new(&base), Some("second"), "request-1");
 
         assert_eq!(outcome, ResetClaimOutcome::Success);
-        let requests = server.join().unwrap();
+        let requests = server.finish();
         assert!(requests[2].ends_with(
             r#"{"grant_id":"second","program":"cedar_ember","request_id":"request-1"}"#
         ));
@@ -1336,7 +1309,7 @@ mod tests {
         );
 
         assert_eq!(outcome, ResetClaimOutcome::ResetUnconfirmed);
-        assert_eq!(server.join().unwrap().len(), 3);
+        assert_eq!(server.finish().len(), 3);
         let cache = provider.reset_grants.lock().unwrap();
         // The refresh behind the claim reads the grants again, and the listed reset stays.
         assert_eq!(cache.asked_at, None);
@@ -1372,7 +1345,7 @@ mod tests {
         );
 
         assert_eq!(outcome, ResetClaimOutcome::NoCredit);
-        assert_eq!(server.join().unwrap().len(), 1);
+        assert_eq!(server.finish().len(), 1);
         // The list was read for this claim, so the refresh behind it does not read it again.
         assert!(provider.reset_grants.lock().unwrap().asked_at.is_some());
     }

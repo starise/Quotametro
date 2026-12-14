@@ -1,12 +1,4 @@
-use std::{
-    fs,
-    io::{Read, Write},
-    net::TcpListener,
-    path::Path,
-    sync::mpsc::{self, Receiver},
-    thread,
-    time::Duration,
-};
+use std::{fs, path::Path, time::Duration};
 
 use chrono::{TimeZone, Utc};
 use rusqlite::Connection;
@@ -22,7 +14,10 @@ use super::{
 };
 use crate::{
     models::{MetricSection, MetricValueKind, ProviderErrorKind},
-    providers::UsageProvider,
+    providers::{
+        test_http::{self, FakeServer, Response},
+        UsageProvider,
+    },
 };
 
 fn write_credentials(path: &Path, api_key: &str, api_server_url: Option<&str>) {
@@ -335,18 +330,14 @@ fn partial_fields_remain_usable_while_malformed_envelopes_fail_safely() {
 
 #[test]
 fn connect_request_uses_the_expected_path_headers_and_metadata_shape() {
-    let (base, request) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::ZERO,
-    );
+    let (base, request) = capture_once(200, include_str!("fixtures/user_status.json"));
     let client = DevinClient::for_test(Duration::from_secs(1));
     let response = client
         .fetch_user_status(&auth("wire-secret", &base))
         .unwrap();
     assert_eq!(response.status.as_u16(), 200);
 
-    let request = request.recv_timeout(Duration::from_secs(1)).unwrap();
+    let request = request.finish().remove(0);
     let (headers, body) = request.split_once("\r\n\r\n").unwrap();
     assert!(headers
         .starts_with("POST /exa.seat_management_pb.SeatManagementService/GetUserStatus HTTP/1.1"));
@@ -364,16 +355,8 @@ fn connect_request_uses_the_expected_path_headers_and_metadata_shape() {
 
 #[test]
 fn credential_file_precedes_app_auth_and_app_auth_is_a_failure_fallback() {
-    let (cli_base, cli_request) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::ZERO,
-    );
-    let (_, unused_app_request) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::ZERO,
-    );
+    let (cli_base, cli_request) = capture_once(200, include_str!("fixtures/user_status.json"));
+    let (_, unused_app_request) = capture_once(200, include_str!("fixtures/user_status.json"));
     let provider = provider(
         DevinAuthStore::with_paths(Vec::new(), Vec::new()),
         Duration::from_secs(1),
@@ -385,18 +368,12 @@ fn credential_file_precedes_app_auth_and_app_auth_is_a_failure_fallback() {
         )
         .unwrap();
     assert_eq!(snapshot.plan.as_deref(), Some("Max"));
-    let request = cli_request.recv_timeout(Duration::from_secs(1)).unwrap();
+    let request = cli_request.finish().remove(0);
     assert!(request.contains("cli-token"));
-    assert!(unused_app_request
-        .recv_timeout(Duration::from_millis(100))
-        .is_err());
+    assert!(unused_app_request.requests().is_empty());
 
-    let (expired_base, _) = capture_once(401, "{}", Duration::ZERO);
-    let (app_base, app_request) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::ZERO,
-    );
+    let (expired_base, _) = capture_once(401, "{}");
+    let (app_base, app_request) = capture_once(200, include_str!("fixtures/user_status.json"));
     let snapshot = provider
         .refresh_candidates(
             Some(auth("expired-token", &expired_base)),
@@ -404,25 +381,15 @@ fn credential_file_precedes_app_auth_and_app_auth_is_a_failure_fallback() {
         )
         .unwrap();
     assert_eq!(snapshot.quotas.len(), 2);
-    assert!(app_request
-        .recv_timeout(Duration::from_secs(1))
-        .unwrap()
-        .contains("app-token"));
+    assert!(app_request.finish().remove(0).contains("app-token"));
 }
 
 #[test]
 fn authentication_failure_falls_through_every_ordered_candidate() {
-    let (expired_base, expired_request) = capture_once(403, "{}", Duration::ZERO);
-    let (valid_base, valid_request) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::ZERO,
-    );
-    let (unused_base, unused_request) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::ZERO,
-    );
+    let (expired_base, expired_request) = capture_once(403, "{}");
+    let (valid_base, valid_request) = capture_once(200, include_str!("fixtures/user_status.json"));
+    let (unused_base, unused_request) =
+        capture_once(200, include_str!("fixtures/user_status.json"));
     let provider = provider(
         DevinAuthStore::with_paths(Vec::new(), Vec::new()),
         Duration::from_secs(1),
@@ -438,16 +405,14 @@ fn authentication_failure_falls_through_every_ordered_candidate() {
 
     assert_eq!(snapshot.plan.as_deref(), Some("Max"));
     assert!(expired_request
-        .recv_timeout(Duration::from_secs(1))
-        .unwrap()
+        .finish()
+        .remove(0)
         .contains("expired-file-token"));
     assert!(valid_request
-        .recv_timeout(Duration::from_secs(1))
-        .unwrap()
+        .finish()
+        .remove(0)
         .contains("valid-file-token"));
-    assert!(unused_request
-        .recv_timeout(Duration::from_millis(100))
-        .is_err());
+    assert!(unused_request.requests().is_empty());
 }
 
 #[test]
@@ -478,7 +443,7 @@ fn mixed_candidate_failures_do_not_mask_unavailability_as_authentication() {
 #[test]
 fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
     for status in [401, 403] {
-        let (base, _) = capture_once(status, "{}", Duration::ZERO);
+        let (base, _) = capture_once(status, "{}");
         let error = provider(
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
             Duration::from_secs(1),
@@ -490,7 +455,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
         assert!(!error.to_string().contains("private-token"));
     }
 
-    let (base, _) = capture_once(429, "{}", Duration::ZERO);
+    let (base, _) = capture_once(429, "{}");
     let rate = crate::providers::ProviderError::from(
         provider(
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
@@ -512,7 +477,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
     assert_eq!(network.kind(), ProviderErrorKind::Network);
     assert!(!network.to_string().contains("network-secret"));
 
-    let (base, _) = capture_once(200, "not-json", Duration::ZERO);
+    let (base, _) = capture_once(200, "not-json");
     let malformed = crate::providers::ProviderError::from(
         provider(
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
@@ -526,11 +491,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
 
 #[test]
 fn timeout_is_bounded_and_no_credentials_returns_a_login_hint() {
-    let (base, _) = capture_once(
-        200,
-        include_str!("fixtures/user_status.json"),
-        Duration::from_secs(1),
-    );
+    let base = test_http::serve_silent();
     let timeout = provider(
         DevinAuthStore::with_paths(Vec::new(), Vec::new()),
         Duration::from_millis(100),
@@ -588,57 +549,7 @@ fn definition_matches_the_provider_neutral_layout_contract() {
         .any(|metric| metric.default_pinned));
 }
 
-fn capture_once(status: u16, body: &str, delay: Duration) -> (String, Receiver<String>) {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let address = listener.local_addr().unwrap();
-    let body = body.to_owned();
-    let (sender, receiver) = mpsc::channel();
-    thread::spawn(move || {
-        let Ok((mut stream, _)) = listener.accept() else {
-            return;
-        };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-        let mut request = Vec::new();
-        loop {
-            let mut chunk = [0_u8; 4096];
-            let read = stream.read(&mut chunk).unwrap_or_default();
-            if read == 0 {
-                break;
-            }
-            request.extend_from_slice(&chunk[..read]);
-            if request_is_complete(&request) {
-                break;
-            }
-        }
-        let _ = sender.send(String::from_utf8_lossy(&request).into_owned());
-        thread::sleep(delay);
-        let reason = match status {
-            200 => "OK",
-            401 => "Unauthorized",
-            403 => "Forbidden",
-            429 => "Too Many Requests",
-            _ => "Test Response",
-        };
-        let response = format!(
-            "HTTP/1.1 {status} {reason}\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}",
-            body.len()
-        );
-        let _ = stream.write_all(response.as_bytes());
-    });
-    (format!("http://{address}"), receiver)
-}
-
-fn request_is_complete(request: &[u8]) -> bool {
-    let Some(header_end) = request.windows(4).position(|bytes| bytes == b"\r\n\r\n") else {
-        return false;
-    };
-    let header_end = header_end + 4;
-    let headers = String::from_utf8_lossy(&request[..header_end]);
-    let content_length = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("content-length")
-            .then(|| value.trim().parse::<usize>().ok())
-            .flatten()
-    });
-    content_length.is_some_and(|length| request.len() >= header_end + length)
+fn capture_once(status: u16, body: &'static str) -> (String, FakeServer) {
+    let server = test_http::serve(1, move |_| Response::new(status, body));
+    (server.url.clone(), server)
 }

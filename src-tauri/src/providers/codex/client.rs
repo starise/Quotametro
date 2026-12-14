@@ -190,13 +190,7 @@ fn normalized_headers(headers: &HeaderMap) -> HashMap<String, String> {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        sync::mpsc,
-        thread,
-        time::Duration,
-    };
+    use std::time::Duration;
 
     use reqwest::StatusCode;
 
@@ -211,47 +205,6 @@ mod tests {
             Duration::from_secs(1),
         )
         .unwrap()
-    }
-
-    fn capture_once(body: &str) -> (String, mpsc::Receiver<String>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let body = body.to_owned();
-        let (sender, receiver) = mpsc::channel();
-        thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = Vec::new();
-            loop {
-                let mut chunk = [0_u8; 1024];
-                let count = stream.read(&mut chunk).unwrap();
-                request.extend_from_slice(&chunk[..count]);
-                let text = String::from_utf8_lossy(&request);
-                let Some(header_end) = text.find("\r\n\r\n") else {
-                    continue;
-                };
-                let content_length = text[..header_end]
-                    .lines()
-                    .find_map(|line| {
-                        line.to_ascii_lowercase()
-                            .strip_prefix("content-length: ")
-                            .and_then(|value| value.parse::<usize>().ok())
-                    })
-                    .unwrap_or(0);
-                if request.len() >= header_end + 4 + content_length {
-                    break;
-                }
-            }
-            sender
-                .send(String::from_utf8_lossy(&request).into_owned())
-                .unwrap();
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{}",
-                body.len(),
-                body
-            );
-            stream.write_all(response.as_bytes()).unwrap();
-        });
-        (format!("http://{address}"), receiver)
     }
 
     #[test]
@@ -280,13 +233,13 @@ mod tests {
 
     #[test]
     fn reset_credit_consume_targets_one_credit_with_an_idempotency_key() {
-        let (base, request) = capture_once(r#"{"code":"reset"}"#);
-        let response = client(&base)
+        let server = test_http::serve(1, |_| test_http::Response::new(200, r#"{"code":"reset"}"#));
+        let response = client(&server.url)
             .consume_reset_credit("secret-token", Some("account-id"), "credit-1", "redeem-1")
             .unwrap();
         assert_eq!(response.body["code"], "reset");
 
-        let request = request.recv_timeout(Duration::from_secs(1)).unwrap();
+        let request = server.finish().remove(0);
         assert!(request.starts_with("POST /reset-credits/consume HTTP/1.1"));
         assert!(request.contains("\"credit_id\":\"credit-1\""));
         assert!(request.contains("\"redeem_request_id\":\"redeem-1\""));

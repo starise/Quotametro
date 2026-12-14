@@ -551,12 +551,7 @@ impl crate::providers::UsageProvider for CursorProvider {
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        sync::{Arc, Mutex},
-        thread,
-    };
+    use std::sync::Arc;
 
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use chrono::{TimeZone, Utc};
@@ -568,7 +563,33 @@ mod tests {
         client::{CursorClient, Endpoints},
         definition, CursorProvider,
     };
-    use crate::pricing::PricingStore;
+    use crate::{
+        pricing::PricingStore,
+        providers::test_http::{self, FakeServer, Response},
+    };
+
+    const CSV: &str =
+        "Date,Model,Input (w/o Cache Write),Output Tokens\n2026-07-15T12:00:00Z,composer-1,100,0";
+
+    fn csv_response() -> Response {
+        Response::new(200, CSV).header("Content-Type", "text/csv")
+    }
+
+    fn paths(server: &FakeServer) -> Vec<String> {
+        server
+            .requests()
+            .iter()
+            .map(|request| request.split_whitespace().nth(1).unwrap().to_owned())
+            .collect()
+    }
+
+    fn sent_bodies(server: FakeServer) -> Vec<String> {
+        server
+            .finish()
+            .iter()
+            .map(|request| request.split_once("\r\n\r\n").unwrap().1.to_owned())
+            .collect()
+    }
 
     fn jwt(subject: &str) -> String {
         let payload = URL_SAFE_NO_PAD
@@ -576,184 +597,75 @@ mod tests {
         format!("a.{payload}.c")
     }
 
-    fn routing_server(refreshed_token: String) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let recorded = requests.clone();
-        thread::spawn(move || {
-            let mut usage_calls = 0;
-            for _ in 0..8 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let mut buffer = [0_u8; 8192];
-                let read = stream.read(&mut buffer).unwrap_or_default();
-                let request = String::from_utf8_lossy(&buffer[..read]);
-                let path = request
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .unwrap_or("/")
-                    .to_owned();
-                recorded.lock().unwrap().push(path.clone());
-                let (status, content_type, body) = if path.starts_with("/usage") {
-                    usage_calls += 1;
-                    if usage_calls == 1 {
-                        (401, "application/json", "{}".to_owned())
-                    } else {
-                        (
-                            200,
-                            "application/json",
-                            r#"{"enabled":true,"billingCycleStart":1782864000000,"billingCycleEnd":1785542400000,"planUsage":{"limit":40000,"remaining":32000,"totalPercentUsed":20,"autoPercentUsed":10,"apiPercentUsed":5}}"#.to_owned(),
-                        )
-                    }
-                } else if path.starts_with("/token") {
-                    (
-                        200,
-                        "application/json",
-                        serde_json::json!({"access_token": refreshed_token}).to_string(),
-                    )
-                } else if path.starts_with("/plan") {
-                    (
-                        200,
-                        "application/json",
-                        r#"{"planInfo":{"planName":"pro plan"}}"#.to_owned(),
-                    )
-                } else if path.starts_with("/credits") {
-                    (
-                        200,
-                        "application/json",
-                        r#"{"hasCreditGrants":false}"#.to_owned(),
-                    )
-                } else if path.starts_with("/stripe") {
-                    (
-                        200,
-                        "application/json",
-                        r#"{"customerBalance":-1000}"#.to_owned(),
-                    )
+    fn routing_server(refreshed_token: String) -> (String, FakeServer) {
+        let mut usage_calls = 0;
+        let server = test_http::serve(8, move |request| {
+            let path = request.split_whitespace().nth(1).unwrap();
+            if path.starts_with("/usage") {
+                usage_calls += 1;
+                if usage_calls == 1 {
+                    Response::new(401, "{}")
                 } else {
-                    (
+                    Response::new(
                         200,
-                        "text/csv",
-                        "Date,Model,Input (w/o Cache Write),Output Tokens\n2026-07-15T12:00:00Z,composer-1,100,0".to_owned(),
+                        r#"{"enabled":true,"billingCycleStart":1782864000000,"billingCycleEnd":1785542400000,"planUsage":{"limit":40000,"remaining":32000,"totalPercentUsed":20,"autoPercentUsed":10,"apiPercentUsed":5}}"#,
                     )
-                };
-                let response = format!(
-                    "HTTP/1.1 {status} Test\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
+                }
+            } else if path.starts_with("/token") {
+                Response::new(
+                    200,
+                    serde_json::json!({"access_token": refreshed_token}).to_string(),
+                )
+            } else if path.starts_with("/plan") {
+                Response::new(200, r#"{"planInfo":{"planName":"pro plan"}}"#)
+            } else if path.starts_with("/credits") {
+                Response::new(200, r#"{"hasCreditGrants":false}"#)
+            } else if path.starts_with("/stripe") {
+                Response::new(200, r#"{"customerBalance":-1000}"#)
+            } else {
+                csv_response()
             }
         });
-        (base, requests)
+        (server.url.clone(), server)
     }
 
-    fn enterprise_server() -> (String, Arc<Mutex<Vec<String>>>) {
+    fn enterprise_server() -> (String, FakeServer) {
         fallback_server("Enterprise")
     }
 
-    fn fallback_server(plan_name: &'static str) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let recorded = requests.clone();
-        thread::spawn(move || {
-            for _ in 0..6 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let mut buffer = [0_u8; 8192];
-                let read = stream.read(&mut buffer).unwrap_or_default();
-                let request = String::from_utf8_lossy(&buffer[..read]);
-                let path = request
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .unwrap_or("/")
-                    .to_owned();
-                recorded.lock().unwrap().push(path.clone());
-                let (content_type, body) = if path.starts_with("/usage") {
-                    (
-                        "application/json",
-                        r#"{"enabled":true,"planUsage":{}}"#.to_owned(),
-                    )
-                } else if path.starts_with("/plan") {
-                    (
-                        "application/json",
-                        serde_json::json!({"planInfo": {"planName": plan_name}}).to_string(),
-                    )
-                } else if path.starts_with("/summary") {
-                    (
-                        "application/json",
-                        r#"{"billingCycleStart":"2026-07-01T00:00:00Z","billingCycleEnd":"2026-08-01T00:00:00Z","membershipType":"enterprise","individualUsage":{"plan":{"autoPercentUsed":0,"apiPercentUsed":6.25,"totalPercentUsed":6.25},"onDemand":{"enabled":true,"used":0,"limit":25000,"remaining":25000}}}"#.to_owned(),
-                    )
-                } else if path.starts_with("/rest") {
-                    (
-                        "application/json",
-                        r#"{"gpt-4":{"numRequests":37,"numRequestsTotal":37,"maxRequestUsage":750},"startOfMonth":"2026-07-01T00:00:00Z"}"#.to_owned(),
-                    )
-                } else {
-                    (
-                        "text/csv",
-                        "Date,Model,Input (w/o Cache Write),Output Tokens\n2026-07-15T12:00:00Z,composer-1,100,0".to_owned(),
-                    )
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
+    fn fallback_server(plan_name: &'static str) -> (String, FakeServer) {
+        let server = test_http::serve(6, move |request| {
+            let path = request.split_whitespace().nth(1).unwrap();
+            if path.starts_with("/usage") {
+                Response::new(200, r#"{"enabled":true,"planUsage":{}}"#)
+            } else if path.starts_with("/plan") {
+                Response::new(
+                    200,
+                    serde_json::json!({"planInfo": {"planName": plan_name}}).to_string(),
+                )
+            } else if path.starts_with("/summary") {
+                Response::new(
+                    200,
+                    r#"{"billingCycleStart":"2026-07-01T00:00:00Z","billingCycleEnd":"2026-08-01T00:00:00Z","membershipType":"enterprise","individualUsage":{"plan":{"autoPercentUsed":0,"apiPercentUsed":6.25,"totalPercentUsed":6.25},"onDemand":{"enabled":true,"used":0,"limit":25000,"remaining":25000}}}"#,
+                )
+            } else if path.starts_with("/rest") {
+                Response::new(
+                    200,
+                    r#"{"gpt-4":{"numRequests":37,"numRequestsTotal":37,"maxRequestUsage":750},"startOfMonth":"2026-07-01T00:00:00Z"}"#,
+                )
+            } else {
+                csv_response()
             }
         });
-        (base, requests)
+        (server.url.clone(), server)
     }
 
-    fn token_server(responses: Vec<String>) -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let bodies = Arc::new(Mutex::new(Vec::new()));
-        let recorded = bodies.clone();
-        thread::spawn(move || {
-            for body in responses {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let mut request = Vec::new();
-                let mut buffer = [0_u8; 8192];
-                loop {
-                    let read = stream.read(&mut buffer).unwrap_or_default();
-                    request.extend_from_slice(&buffer[..read]);
-                    let text = String::from_utf8_lossy(&request);
-                    let complete = text.split_once("\r\n\r\n").is_some_and(|(head, rest)| {
-                        let length = head
-                            .lines()
-                            .find_map(|line| {
-                                line.to_ascii_lowercase()
-                                    .strip_prefix("content-length:")
-                                    .map(|value| value.trim().parse::<usize>().unwrap_or(0))
-                            })
-                            .unwrap_or(0);
-                        rest.len() >= length
-                    });
-                    if read == 0 || complete {
-                        break;
-                    }
-                }
-                let text = String::from_utf8_lossy(&request);
-                let request_body = text.split_once("\r\n\r\n").map(|(_, rest)| rest);
-                recorded
-                    .lock()
-                    .unwrap()
-                    .push(request_body.unwrap_or_default().to_owned());
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
-            }
+    fn token_server(responses: Vec<String>) -> (String, FakeServer) {
+        let mut responses = responses.into_iter();
+        let server = test_http::serve(responses.len(), move |_| {
+            Response::new(200, responses.next().unwrap())
         });
-        (base, bodies)
+        (server.url.clone(), server)
     }
 
     fn sqlite_state(path: &std::path::Path, access: &str, refresh: &str) {
@@ -820,7 +732,7 @@ mod tests {
 
         provider.refresh_access_token(&mut auth).unwrap();
 
-        let bodies = bodies.lock().unwrap();
+        let bodies = sent_bodies(bodies);
         let sent = |index: usize| {
             serde_json::from_str::<serde_json::Value>(&bodies[index]).unwrap()["refresh_token"]
                 .as_str()
@@ -862,7 +774,7 @@ mod tests {
         provider.refresh_access_token(&mut auth).unwrap();
         provider.refresh_access_token(&mut auth).unwrap();
 
-        let bodies = bodies.lock().unwrap();
+        let bodies = sent_bodies(bodies);
         assert!(bodies[1].contains("\"refresh-two\""));
     }
 
@@ -958,7 +870,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(saved, refreshed);
-        let requests = requests.lock().unwrap();
+        let requests = paths(&requests);
         assert_eq!(
             requests
                 .iter()
@@ -1006,56 +918,30 @@ mod tests {
         assert!(snapshot.warnings.is_empty());
     }
 
-    fn unified_server() -> (String, Arc<Mutex<Vec<String>>>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let base = format!("http://{}", listener.local_addr().unwrap());
-        let requests = Arc::new(Mutex::new(Vec::new()));
-        let recorded = requests.clone();
-        thread::spawn(move || {
-            for _ in 0..6 {
-                let Ok((mut stream, _)) = listener.accept() else {
-                    return;
-                };
-                let mut buffer = [0_u8; 8192];
-                let read = stream.read(&mut buffer).unwrap_or_default();
-                let request = String::from_utf8_lossy(&buffer[..read]);
-                let path = request
-                    .lines()
-                    .next()
-                    .and_then(|line| line.split_whitespace().nth(1))
-                    .unwrap_or("/")
-                    .to_owned();
-                recorded.lock().unwrap().push(path.clone());
-                let (content_type, body) = if path.starts_with("/usage") {
-                    (
-                        "application/json",
-                        r#"{"enabled":true,"billingCycleStart":1782864000000,"billingCycleEnd":1785542400000,"planUsage":{"limit":40000,"remaining":8000,"totalPercentUsed":80,"autoPercentUsed":70,"apiPercentUsed":10},"spendLimitUsage":{"individualLimit":10000,"individualRemaining":7500}}"#,
-                    )
-                } else if path.starts_with("/plan") {
-                    ("application/json", r#"{"planInfo":{"planName":"pro"}}"#)
-                } else if path.starts_with("/sand") {
-                    (
-                        "application/json",
-                        r#"{"isUnified":true,"usagePercent":42,"hasNonZeroIncludedLimit":true,"includedLimitZero":false,"currentPeriodStart":"2026-07-13T00:00:00Z","nextResetTimestampUtc":"2026-07-20T00:00:00Z"}"#,
-                    )
-                } else if path.starts_with("/credits") {
-                    ("application/json", r#"{"hasCreditGrants":false}"#)
-                } else if path.starts_with("/stripe") {
-                    ("application/json", r#"{"customerBalance":-1000}"#)
-                } else {
-                    (
-                        "text/csv",
-                        "Date,Model,Input (w/o Cache Write),Output Tokens\n2026-07-15T12:00:00Z,composer-1,100,0",
-                    )
-                };
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                let _ = stream.write_all(response.as_bytes());
+    fn unified_server() -> (String, FakeServer) {
+        let server = test_http::serve(6, |request| {
+            let path = request.split_whitespace().nth(1).unwrap();
+            if path.starts_with("/usage") {
+                Response::new(
+                    200,
+                    r#"{"enabled":true,"billingCycleStart":1782864000000,"billingCycleEnd":1785542400000,"planUsage":{"limit":40000,"remaining":8000,"totalPercentUsed":80,"autoPercentUsed":70,"apiPercentUsed":10},"spendLimitUsage":{"individualLimit":10000,"individualRemaining":7500}}"#,
+                )
+            } else if path.starts_with("/plan") {
+                Response::new(200, r#"{"planInfo":{"planName":"pro"}}"#)
+            } else if path.starts_with("/sand") {
+                Response::new(
+                    200,
+                    r#"{"isUnified":true,"usagePercent":42,"hasNonZeroIncludedLimit":true,"includedLimitZero":false,"currentPeriodStart":"2026-07-13T00:00:00Z","nextResetTimestampUtc":"2026-07-20T00:00:00Z"}"#,
+                )
+            } else if path.starts_with("/credits") {
+                Response::new(200, r#"{"hasCreditGrants":false}"#)
+            } else if path.starts_with("/stripe") {
+                Response::new(200, r#"{"customerBalance":-1000}"#)
+            } else {
+                csv_response()
             }
         });
-        (base, requests)
+        (server.url.clone(), server)
     }
 
     #[test]
@@ -1107,7 +993,7 @@ mod tests {
         );
         assert_eq!(snapshot.value_metrics[0].id, "credits");
         assert_eq!(snapshot.usage.today.as_ref().unwrap().tokens, 100);
-        assert!(requests.lock().unwrap().iter().any(|path| path == "/sand"));
+        assert!(paths(&requests).iter().any(|path| path == "/sand"));
     }
 
     #[test]
@@ -1144,7 +1030,7 @@ mod tests {
         assert_eq!(snapshot.quotas[0].id, "requests");
         assert_eq!(snapshot.quotas[0].used_value, Some(37.0));
         assert_eq!(snapshot.usage.today.as_ref().unwrap().tokens, 100);
-        let requests = requests.lock().unwrap();
+        let requests = paths(&requests);
         assert!(!requests.iter().any(|path| path == "/summary"));
         assert!(requests.iter().any(|path| path.starts_with("/csv?")));
     }
@@ -1192,7 +1078,7 @@ mod tests {
         assert_eq!(snapshot.quotas[0].used_value, Some(37.0));
         assert_eq!(snapshot.quotas[0].limit_value, Some(750.0));
         assert_eq!(snapshot.usage.today.as_ref().unwrap().tokens, 100);
-        let requests = requests.lock().unwrap();
+        let requests = paths(&requests);
         assert!(requests.iter().any(|path| path == "/summary"));
         assert!(requests
             .iter()
