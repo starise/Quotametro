@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 
 use crate::pricing::{ModelPricing, TokenBreakdown};
+use crate::providers::json::number;
 
 pub(crate) const GO_PROVIDER_ID: &str = "opencode-go";
 pub(super) const EPOCH_MILLISECONDS_THRESHOLD: i64 = 100_000_000_000;
@@ -183,7 +184,7 @@ pub(super) fn provider_id(value: &Value) -> Option<String> {
 }
 
 pub(super) fn timestamp_from_value(value: &Value) -> Option<DateTime<Utc>> {
-    finite_number(value)
+    number(value)
         .and_then(|number| timestamp_from_number(number.trunc() as i64))
         .or_else(|| {
             value
@@ -320,7 +321,7 @@ fn integer_at(object: &Map<String, Value>, names: &[&str]) -> u64 {
 }
 
 fn nonnegative_integer(value: &Value) -> Option<u64> {
-    finite_number(value)
+    number(value)
         .filter(|value| *value >= 0.0)
         .map(|value| value.min(MAX_TOKEN_VALUE).trunc() as u64)
 }
@@ -329,17 +330,10 @@ fn stored_cost(value: &Value, names: &[&str]) -> StoredCost {
     let Some(value) = names.iter().find_map(|name| value.get(*name)) else {
         return StoredCost::Missing;
     };
-    match finite_number(value) {
+    match number(value) {
         Some(cost) if cost >= 0.0 => StoredCost::Exact(cost),
         _ => StoredCost::Invalid,
     }
-}
-
-fn finite_number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
-        .filter(|value| value.is_finite())
 }
 
 fn non_empty(value: impl AsRef<str>) -> Option<String> {

@@ -3,6 +3,7 @@ use reqwest::StatusCode;
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
+use crate::providers::json::number;
 
 use super::{auth::ClaudeOAuth, ClaudeError};
 
@@ -187,12 +188,6 @@ fn currency_code(value: &Value) -> Option<String> {
     let code = value.as_str()?.trim();
     (code.len() == 3 && code.bytes().all(|byte| byte.is_ascii_alphabetic()))
         .then(|| code.to_ascii_uppercase())
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
 }
 
 pub(super) fn reset_date(value: &Value) -> Option<DateTime<Utc>> {

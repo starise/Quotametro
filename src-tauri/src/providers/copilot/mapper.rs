@@ -2,6 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
+use crate::providers::json::number;
 
 use super::CopilotError;
 
@@ -142,8 +143,16 @@ pub(super) fn map_org_usage(body: &Value) -> Option<Vec<ValueMetric>> {
     let mut spend = 0.0;
     for item in credit_items {
         matched = true;
-        credits += number(item.get("grossQuantity")).unwrap_or(0.0).max(0.0);
-        spend += number(item.get("netAmount")).unwrap_or(0.0).max(0.0);
+        credits += item
+            .get("grossQuantity")
+            .and_then(number)
+            .unwrap_or(0.0)
+            .max(0.0);
+        spend += item
+            .get("netAmount")
+            .and_then(number)
+            .unwrap_or(0.0)
+            .max(0.0);
     }
     matched.then(|| {
         vec![
@@ -185,9 +194,11 @@ fn snapshot_quota(
     resets_at: Option<DateTime<Utc>>,
 ) -> Option<QuotaWindow> {
     let snapshot = value.as_object()?;
-    let entitlement = number(snapshot.get("entitlement"));
-    let remaining =
-        number(snapshot.get("remaining")).or_else(|| number(snapshot.get("quota_remaining")));
+    let entitlement = snapshot.get("entitlement").and_then(number);
+    let remaining = snapshot
+        .get("remaining")
+        .and_then(number)
+        .or_else(|| snapshot.get("quota_remaining").and_then(number));
     if bool_value(snapshot.get("unlimited")) == Some(true)
         || entitlement == Some(-1.0)
         || remaining == Some(-1.0)
@@ -196,7 +207,7 @@ fn snapshot_quota(
         return None;
     }
 
-    let percent_remaining = number(snapshot.get("percent_remaining"));
+    let percent_remaining = snapshot.get("percent_remaining").and_then(number);
     let used_percent = percent_remaining
         .map(|value| 100.0 - value)
         .or_else(|| {
@@ -248,12 +259,11 @@ fn seat_credits_metric(snapshots: Option<&serde_json::Map<String, Value>>) -> Op
     ]
     .into_iter()
     .find_map(|key| {
-        number(
-            snapshots
-                .get(key)
-                .and_then(Value::as_object)?
-                .get("credits_used"),
-        )
+        snapshots
+            .get(key)
+            .and_then(Value::as_object)?
+            .get("credits_used")
+            .and_then(number)
     })?;
     Some(ValueMetric {
         id: "seatCredits".into(),
@@ -275,7 +285,9 @@ fn overage_metric(value: &Value) -> Option<ValueMetric> {
     if bool_value(snapshot.get("overage_permitted")) != Some(true) {
         return None;
     }
-    let count = number(snapshot.get("overage_count"))
+    let count = snapshot
+        .get("overage_count")
+        .and_then(number)
         .unwrap_or(0.0)
         .max(0.0);
     Some(ValueMetric {
@@ -301,8 +313,8 @@ fn legacy_quota(
     total: Option<&Value>,
     resets_at: Option<DateTime<Utc>>,
 ) -> Option<QuotaWindow> {
-    let total = number(total).filter(|value| *value > 0.0)?;
-    let remaining = number(remaining).filter(|value| *value >= 0.0)?;
+    let total = total.and_then(number).filter(|value| *value > 0.0)?;
+    let remaining = remaining.and_then(number).filter(|value| *value >= 0.0)?;
     let used = (total - remaining).max(0.0);
     Some(QuotaWindow {
         id: id.into(),
@@ -355,16 +367,6 @@ fn plan_label(value: &Value) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" "),
     )
-}
-
-fn number(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(|value| {
-            value
-                .as_f64()
-                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-        })
-        .filter(|value| value.is_finite())
 }
 
 fn bool_value(value: Option<&Value>) -> Option<bool> {

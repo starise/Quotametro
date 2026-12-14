@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
+use crate::providers::json::number;
 use crate::{
     models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, UsageHistory, ValueMetric},
     pricing::ModelPricing,
@@ -730,13 +731,6 @@ fn plan_label(plan: Option<&str>) -> Option<String> {
             .collect::<Vec<_>>()
             .join(" "),
     )
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(test)]

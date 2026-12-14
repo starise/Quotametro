@@ -1,6 +1,7 @@
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
+use crate::providers::json::number;
 
 #[derive(Debug, Default, PartialEq)]
 pub struct CreditsMetrics {
@@ -20,11 +21,14 @@ pub fn data_object(body: &Value) -> Option<&serde_json::Map<String, Value>> {
 }
 
 pub fn map_credits(data: &serde_json::Map<String, Value>) -> CreditsMetrics {
-    let Some(total_usage) = number(data.get("total_usage")) else {
+    let Some(total_usage) = data.get("total_usage").and_then(number) else {
         return CreditsMetrics::default();
     };
     let used = total_usage.max(0.0);
-    let total = number(data.get("total_credits")).map(|value| value.max(0.0));
+    let total = data
+        .get("total_credits")
+        .and_then(number)
+        .map(|value| value.max(0.0));
     CreditsMetrics {
         quota: total
             .filter(|total| *total > 0.0)
@@ -41,13 +45,19 @@ pub fn map_key(data: &serde_json::Map<String, Value>) -> KeyMetrics {
     ]
     .into_iter()
     .filter_map(|(id, label, field)| {
-        number(data.get(field)).map(|value| dollars_value(id, label, value.max(0.0)))
+        data.get(field)
+            .and_then(number)
+            .map(|value| dollars_value(id, label, value.max(0.0)))
     })
     .collect();
-    let quota = number(data.get("limit"))
+    let quota = data
+        .get("limit")
+        .and_then(number)
         .filter(|limit| *limit > 0.0)
         .and_then(|limit| {
-            number(data.get("limit_remaining")).map(|remaining| (limit, remaining.max(0.0)))
+            data.get("limit_remaining")
+                .and_then(number)
+                .map(|remaining| (limit, remaining.max(0.0)))
         })
         .map(|(limit, remaining)| {
             dollars_quota("keyLimit", "Key Limit", (limit - remaining).max(0.0), limit)
@@ -104,16 +114,6 @@ fn dollars_value(id: &str, label: &str, number: f64) -> ValueMetric {
         expiries_at: Vec::new(),
         resets: Vec::new(),
     }
-}
-
-fn number(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(|value| {
-            value
-                .as_f64()
-                .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
-        })
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(test)]

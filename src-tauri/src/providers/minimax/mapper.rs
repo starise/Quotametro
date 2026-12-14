@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::models::{QuotaFormat, QuotaWindow};
+use crate::providers::json::number;
 
 use super::MiniMaxError;
 
@@ -18,12 +19,15 @@ pub struct MiniMaxMappedUsage {
 const INVALID_KEY_CODE: i64 = 1004;
 
 fn api_error_code(body: &Value) -> Option<i64> {
-    number(body.get("base_resp")?.get("status_code")).map(|code| code as i64)
+    body.get("base_resp")?
+        .get("status_code")
+        .and_then(number)
+        .map(|code| code as i64)
 }
 
 /// Returns the API-level error message when `base_resp.status_code` is non-zero.
 pub fn api_error_message(body: &Value) -> Option<String> {
-    let code = number(body.get("base_resp")?.get("status_code"))?;
+    let code = body.get("base_resp")?.get("status_code").and_then(number)?;
     if code == 0.0 {
         None
     } else {
@@ -99,35 +103,46 @@ fn quota_from_model(model: &Value, window: Window) -> Result<Option<QuotaWindow>
     // the text-generation model with its full allowance left is shown as
     // unlimited; a session window in that state is a placeholder with nothing
     // to measure, so it is left out instead of claiming unlimited usage.
-    let unquoted = number(model.get(status_key)).map(|status| status as u16) == Some(3)
-        && number(model.get(remaining_key)).is_some_and(|value| value >= 100.0);
+    let unquoted = model
+        .get(status_key)
+        .and_then(number)
+        .map(|status| status as u16)
+        == Some(3)
+        && model
+            .get(remaining_key)
+            .and_then(number)
+            .is_some_and(|value| value >= 100.0);
     if unquoted {
         return Ok(match window {
             Window::Weekly => Some(unlimited_quota(
                 id,
                 label,
-                number(model.get(end_key)).and_then(millis_time),
+                model.get(end_key).and_then(number).and_then(millis_time),
                 default_period,
             )),
             Window::Interval => None,
         });
     }
     let allowance_percent = if matches!(window, Window::Weekly) {
-        number(model.get("weekly_boost_permille"))
+        model
+            .get("weekly_boost_permille")
+            .and_then(number)
             .map(|boost| boost / 10.0)
             .filter(|allowance| *allowance > 0.0)
             .unwrap_or(100.0)
     } else {
         100.0
     };
-    let remaining = number(model.get(remaining_key))
+    let remaining = model
+        .get(remaining_key)
+        .and_then(number)
         .filter(|value| (0.0..=allowance_percent).contains(value))
         .ok_or(MiniMaxError::InvalidResponse)?;
     let used_percent =
         ((allowance_percent - remaining) / allowance_percent * 100.0).clamp(0.0, 100.0);
 
-    let end = number(model.get(end_key));
-    let start = number(model.get(start_key));
+    let end = model.get(end_key).and_then(number);
+    let start = model.get(start_key).and_then(number);
     let period_seconds = match (start, end) {
         (Some(start), Some(end)) if end > start => ((end - start) / 1000.0) as u64,
         _ => default_period,
@@ -177,16 +192,6 @@ fn millis_time(milliseconds: f64) -> Option<DateTime<Utc>> {
         return None;
     }
     DateTime::from_timestamp_millis(milliseconds.trunc() as i64)
-}
-
-fn number(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(|value| {
-            value
-                .as_f64()
-                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-        })
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(test)]

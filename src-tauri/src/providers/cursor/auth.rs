@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 
 use crate::providers::credential_store::{read_generic_password, write_generic_password};
+use crate::providers::json::{jwt_claims, number};
 
 use super::CursorError;
 
@@ -279,28 +279,12 @@ fn keychain_accounts() -> Vec<String> {
 }
 
 pub fn token_subject(token: Option<&str>) -> Option<String> {
-    jwt_payload(token?)?
-        .get("sub")?
-        .as_str()
-        .and_then(non_empty)
+    jwt_claims(token?)?.get("sub")?.as_str().and_then(non_empty)
 }
 
 fn token_expiration(token: &str) -> Option<DateTime<Utc>> {
-    let seconds = jwt_payload(token)?.get("exp").and_then(number)?;
+    let seconds = jwt_claims(token)?.get("exp").and_then(number)?;
     DateTime::from_timestamp(seconds as i64, 0)
-}
-
-fn jwt_payload(token: &str) -> Option<Value> {
-    let payload = token.split('.').nth(1)?;
-    let decoded = URL_SAFE_NO_PAD.decode(payload).ok()?;
-    serde_json::from_slice(&decoded).ok()
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
-        .filter(|value| value.is_finite())
 }
 
 fn non_empty(value: impl AsRef<str>) -> Option<String> {
@@ -312,10 +296,7 @@ fn state_database_paths() -> Vec<PathBuf> {
     if let Some(path) = std::env::var_os("QUOTAMETRO_CURSOR_STATE_DB").map(PathBuf::from) {
         return vec![path];
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default();
+    let home = crate::provider_environment::home_directory().unwrap_or_default();
     let mut paths = Vec::new();
     if let Some(app_data) = std::env::var_os("APPDATA").map(PathBuf::from) {
         paths.push(app_data.join("Cursor/User/globalStorage/state.vscdb"));

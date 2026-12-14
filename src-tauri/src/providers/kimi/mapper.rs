@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::models::{QuotaFormat, QuotaWindow};
+use crate::providers::json::number;
 
 use super::KimiError;
 
@@ -103,7 +104,10 @@ fn ratio_pool_quota(
         .get("usages")
         .and_then(|usages| usages.get(pool_name))
         .and_then(Value::as_object)?;
-    let used_ratio = number(pool.get("used_ratio")).filter(|value| *value >= 0.0)?;
+    let used_ratio = pool
+        .get("used_ratio")
+        .and_then(number)
+        .filter(|value| *value >= 0.0)?;
     Some(QuotaWindow {
         id: id.into(),
         label: label.into(),
@@ -125,10 +129,14 @@ fn weekly_quota(body: &Value) -> Result<QuotaWindow, KimiError> {
         .get("usage")
         .and_then(Value::as_object)
         .ok_or(KimiError::InvalidResponse)?;
-    let limit = number(usage.get("limit"))
+    let limit = usage
+        .get("limit")
+        .and_then(number)
         .filter(|value| *value >= 0.0)
         .ok_or(KimiError::InvalidResponse)?;
-    let used = number(usage.get("used"))
+    let used = usage
+        .get("used")
+        .and_then(number)
         .filter(|value| *value >= 0.0)
         .ok_or(KimiError::InvalidResponse)?;
     let used_percent = if limit > 0.0 {
@@ -168,10 +176,14 @@ fn session_quota(body: &Value) -> Result<Option<QuotaWindow>, KimiError> {
         .get("detail")
         .and_then(Value::as_object)
         .ok_or(KimiError::InvalidResponse)?;
-    let limit = number(detail.get("limit"))
+    let limit = detail
+        .get("limit")
+        .and_then(number)
         .filter(|value| *value >= 0.0)
         .ok_or(KimiError::InvalidResponse)?;
-    let remaining = number(detail.get("remaining"))
+    let remaining = detail
+        .get("remaining")
+        .and_then(number)
         .filter(|value| *value >= 0.0)
         .ok_or(KimiError::InvalidResponse)?;
     let used = (limit - remaining).max(0.0);
@@ -200,7 +212,10 @@ fn session_quota(body: &Value) -> Result<Option<QuotaWindow>, KimiError> {
 
 fn window_period_seconds(entry: &Value) -> Option<u64> {
     let window = entry.get("window")?;
-    let duration = number(window.get("duration")).filter(|value| *value > 0.0)?;
+    let duration = window
+        .get("duration")
+        .and_then(number)
+        .filter(|value| *value > 0.0)?;
     let factor = match window.get("timeUnit").and_then(Value::as_str) {
         Some("TIME_UNIT_HOUR") => 3600.0,
         Some("TIME_UNIT_SECOND") => 1.0,
@@ -208,16 +223,6 @@ fn window_period_seconds(entry: &Value) -> Option<u64> {
         _ => return None,
     };
     Some((duration * factor) as u64)
-}
-
-fn number(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(|value| {
-            value
-                .as_f64()
-                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-        })
-        .filter(|value| value.is_finite())
 }
 
 fn iso_time(value: Option<&Value>) -> Option<DateTime<Utc>> {

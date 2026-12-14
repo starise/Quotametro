@@ -3,6 +3,7 @@ use std::{fs, path::PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::provider_environment::{home_directory, value as env_text};
 use crate::{hashing::sha256_hex, providers::credential_store::read_generic_password};
 
 use super::ClaudeError;
@@ -201,7 +202,7 @@ pub(super) fn has_local_credentials(scope: &ClaudeCredentialScope) -> bool {
 pub fn has_desktop_app_data() -> bool {
     #[cfg(target_os = "macos")]
     {
-        has_desktop_app_material_at(&home_directory())
+        has_desktop_app_material_at(&home_directory().unwrap_or_default())
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -398,7 +399,7 @@ fn credential_path(scope: &ClaudeCredentialScope) -> PathBuf {
 pub fn claude_home() -> PathBuf {
     env_text("CLAUDE_CONFIG_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home_directory().join(".claude"))
+        .unwrap_or_else(|| home_directory().unwrap_or_default().join(".claude"))
 }
 
 fn keychain_candidates(scope: &ClaudeCredentialScope) -> Vec<(String, String)> {
@@ -445,10 +446,6 @@ pub(super) fn keychain_accounts() -> Vec<String> {
     accounts
 }
 
-fn env_text(name: &str) -> Option<String> {
-    crate::provider_environment::value(name)
-}
-
 fn env_flag(name: &str) -> bool {
     env_text(name)
         .map(|value| {
@@ -458,13 +455,6 @@ fn env_flag(name: &str) -> bool {
             )
         })
         .unwrap_or(false)
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

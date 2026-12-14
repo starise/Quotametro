@@ -2,7 +2,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     io::ErrorKind,
-    path::{Path, PathBuf},
+    path::Path,
     time::Duration,
 };
 
@@ -24,10 +24,10 @@ pub(super) fn scan(
     pricing: &ModelPricing,
     warnings: &mut Vec<String>,
 ) -> Result<UsageHistory, Unavailable> {
-    let Some(home) = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")) else {
+    let Some(home) = crate::provider_environment::home_directory() else {
         return Ok(UsageHistory::default());
     };
-    scan_stores(&PathBuf::from(home).join(".gemini"), now, pricing, warnings)
+    scan_stores(&home.join(".gemini"), now, pricing, warnings)
 }
 
 fn scan_stores(

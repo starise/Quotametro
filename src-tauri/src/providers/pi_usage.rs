@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
+use crate::provider_environment::{expand_home, home_directory, value as env_text};
+use crate::providers::json::number;
 use crate::{
     pricing::{ModelPricing, TokenBreakdown},
     storage::Storage,
@@ -75,7 +77,7 @@ pub fn scan_into(
     card_id: &str,
     accumulator: &mut DailyUsageAccumulator,
 ) -> Result<bool, LogCacheError> {
-    let home = home_directory();
+    let home = home_directory().unwrap_or_default();
     let directory = sessions_directory(
         env_text("PI_CODING_AGENT_SESSION_DIR").as_deref(),
         env_text("PI_CODING_AGENT_DIR").as_deref(),
@@ -248,7 +250,7 @@ fn parse_line(
     let carried_cost = usage
         .get("cost")
         .and_then(Value::as_object)
-        .and_then(|cost| finite_number(cost.get("total")));
+        .and_then(|cost| cost.get("total").and_then(number));
 
     Some(PiUsageEvent {
         id: object.get("id").and_then(Value::as_str).map(str::to_owned),
@@ -360,48 +362,12 @@ fn aggregate_into(
     contributed
 }
 
-fn finite_number(value: Option<&Value>) -> Option<f64> {
-    let number = match value? {
-        Value::Number(value) => value.as_f64()?,
-        Value::String(value) => value.trim().parse::<f64>().ok()?,
-        _ => return None,
-    };
-    number.is_finite().then_some(number)
-}
-
 fn unsigned_number(value: Option<&Value>) -> Option<u64> {
-    let number = finite_number(value)?;
+    let number = value.and_then(number)?;
     if number < 0.0 || number > u64::MAX as f64 {
         return None;
     }
     Some(number.trunc() as u64)
-}
-
-fn env_text(name: &str) -> Option<String> {
-    std::env::var(name)
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
-}
-
-fn expand_home(value: &str, home: &Path) -> PathBuf {
-    if value == "~" {
-        return home.to_path_buf();
-    }
-    if let Some(rest) = value
-        .strip_prefix("~/")
-        .or_else(|| value.strip_prefix("~\\"))
-    {
-        return home.join(rest);
-    }
-    PathBuf::from(value)
 }
 
 #[cfg(test)]

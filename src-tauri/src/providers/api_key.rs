@@ -1,6 +1,7 @@
 use std::{fs, path::PathBuf, sync::Arc};
 
 use crate::models::ApiKeyStatus;
+use crate::provider_environment::{expand_home, home_directory};
 use zeroize::Zeroizing;
 
 use super::credential_store::{delete_owned_password, read_owned_password, write_owned_password};
@@ -82,7 +83,12 @@ struct ProcessConfigFiles;
 
 impl ConfigFileReader for ProcessConfigFiles {
     fn read(&self, path: &str) -> Option<SecretBytes> {
-        fs::read(expand_home(path)).ok().map(SecretBytes::new)
+        fs::read(expand_home(
+            path,
+            &home_directory().unwrap_or_else(|| PathBuf::from("~")),
+        ))
+        .ok()
+        .map(SecretBytes::new)
     }
 }
 
@@ -260,17 +266,6 @@ fn key_from_config(bytes: &[u8]) -> Option<SecretString> {
             .and_then(non_empty);
     }
     non_empty(text.to_owned())
-}
-
-fn expand_home(path: &str) -> PathBuf {
-    let Some(relative) = path.strip_prefix("~/").or_else(|| path.strip_prefix("~\\")) else {
-        return PathBuf::from(path);
-    };
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("~"))
-        .join(relative)
 }
 
 fn non_empty(value: String) -> Option<SecretString> {

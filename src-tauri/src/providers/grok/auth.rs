@@ -4,10 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use base64::{
-    engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD},
-    Engine,
-};
+use crate::providers::json::{jwt_claims, number};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -224,23 +221,8 @@ fn entry_expiry(entry: &GrokAuthEntry) -> Option<DateTime<Utc>> {
 }
 
 pub fn token_expiry(token: &str) -> Option<DateTime<Utc>> {
-    let payload = token.split('.').nth(1)?;
-    let bytes = URL_SAFE_NO_PAD
-        .decode(payload)
-        .or_else(|_| URL_SAFE.decode(payload))
-        .ok()?;
-    let value: Value = serde_json::from_slice(&bytes).ok()?;
-    let seconds = value
-        .get("exp")
-        .and_then(number)
-        .filter(|value| value.is_finite())?;
+    let seconds = jwt_claims(token)?.get("exp").and_then(number)?;
     DateTime::from_timestamp(seconds as i64, 0)
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
 }
 
 fn trimmed(value: Option<&str>) -> Option<&str> {

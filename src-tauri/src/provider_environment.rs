@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::OnceLock};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::OnceLock,
+};
 
 #[cfg(unix)]
 use std::{sync::Arc, time::Duration};
@@ -65,6 +69,25 @@ fn identity_facts_reliable(
     windows
         || process_override_present
         || initialized_snapshot.is_none_or(|snapshot_present| snapshot_present)
+}
+
+/// The user's home directory: `HOME`, then `USERPROFILE`.
+pub fn home_directory() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+/// Expands a bare `~` and a leading `~/` or `~\` against `home`.
+pub fn expand_home(value: &str, home: &Path) -> PathBuf {
+    if value == "~" {
+        return home.to_path_buf();
+    }
+    value
+        .strip_prefix("~/")
+        .or_else(|| value.strip_prefix("~\\"))
+        .map(|rest| home.join(rest))
+        .unwrap_or_else(|| PathBuf::from(value))
 }
 
 #[cfg(unix)]
@@ -152,7 +175,19 @@ fn parse_environment(
 mod tests {
     use std::collections::HashMap;
 
-    use super::{identity_facts_reliable, parse_environment};
+    use std::path::{Path, PathBuf};
+
+    use super::{expand_home, identity_facts_reliable, parse_environment};
+
+    #[test]
+    fn expands_only_a_leading_tilde() {
+        let home = Path::new("home");
+        assert_eq!(expand_home("~", home), PathBuf::from("home"));
+        assert_eq!(expand_home("~/a", home), home.join("a"));
+        assert_eq!(expand_home("~\\a", home), home.join("a"));
+        assert_eq!(expand_home("a/~", home), PathBuf::from("a/~"));
+        assert_eq!(expand_home("~user", home), PathBuf::from("~user"));
+    }
 
     #[test]
     fn claude_discovery_waits_only_for_a_cold_unix_shell_snapshot() {

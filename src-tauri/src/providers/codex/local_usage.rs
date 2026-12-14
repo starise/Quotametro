@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
+use crate::provider_environment::{expand_home, home_directory};
 use crate::{
     models::UsageHistory,
     pricing::{ModelPricing, ModelRates, TokenBreakdown},
@@ -42,7 +43,7 @@ pub fn scan_local_usage(
     now: DateTime<Utc>,
     pricing: &ModelPricing,
 ) -> Result<UsageHistory, CodexError> {
-    let home = home_directory();
+    let home = home_directory().unwrap_or_default();
     let configured_home = crate::provider_environment::value("CODEX_HOME");
     let homes = codex_homes(configured_home.as_deref().map(OsStr::new), &home);
     let since_date = now
@@ -124,26 +125,6 @@ fn codex_homes(configured_home: Option<&OsStr>, home: &Path) -> Vec<PathBuf> {
         }
     }
     vec![home.join(".codex")]
-}
-
-fn expand_home(value: &str, home: &Path) -> PathBuf {
-    if value == "~" {
-        return home.to_path_buf();
-    }
-    if let Some(relative) = value
-        .strip_prefix("~/")
-        .or_else(|| value.strip_prefix("~\\"))
-    {
-        return home.join(relative);
-    }
-    PathBuf::from(value)
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
 }
 
 fn discover_session_files(homes: &[PathBuf]) -> Vec<PathBuf> {

@@ -8,6 +8,7 @@ use std::{
 use serde::{Deserialize, Serialize};
 
 use super::auth::{self, ClaudeCredentialScope};
+use crate::provider_environment::{expand_home, home_directory, value as env_text};
 use crate::{
     hashing::sha256_hex,
     providers::credential_store::generic_password_service_exists,
@@ -101,7 +102,7 @@ pub(super) fn discover(storage: &Storage) -> Result<ClaudeAccountDiscovery, Stor
             accounts: Vec::new(),
         });
     }
-    let home = home_directory();
+    let home = home_directory().unwrap_or_default();
     let config = env_text("CLAUDE_CONFIG_DIR");
     let xdg = env_text("XDG_CONFIG_HOME");
     reconcile_accounts(
@@ -111,7 +112,7 @@ pub(super) fn discover(storage: &Storage) -> Result<ClaudeAccountDiscovery, Stor
 }
 
 pub(super) fn identity_for_scope(scope: &ClaudeCredentialScope) -> Option<String> {
-    let home = home_directory();
+    let home = home_directory().unwrap_or_default();
     let identity = match scope {
         ClaudeCredentialScope::Standard => {
             match observe_default(&home, env_text("CLAUDE_CONFIG_DIR").as_deref()) {
@@ -350,7 +351,7 @@ fn default_state_path(home: &Path, config: Option<&str>) -> Option<(PathBuf, Pat
 
 /// The newest Claude Code version this login has run, as Claude Code records it.
 pub(super) fn installed_cli_version(scope: &ClaudeCredentialScope) -> Option<String> {
-    let bytes = fs::read(state_path(&home_directory(), scope)?).ok()?;
+    let bytes = fs::read(state_path(&home_directory().unwrap_or_default(), scope)?).ok()?;
     parse_installed_cli_version(&bytes)
 }
 
@@ -557,31 +558,9 @@ fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn expand_home(value: &str, home: &Path) -> PathBuf {
-    if value == "~" {
-        return home.to_path_buf();
-    }
-    value
-        .strip_prefix("~/")
-        .or_else(|| value.strip_prefix("~\\"))
-        .map(|rest| home.join(rest))
-        .unwrap_or_else(|| PathBuf::from(value))
-}
-
 fn nonempty(value: String) -> Option<String> {
     let value = value.trim();
     (!value.is_empty()).then(|| value.to_owned())
-}
-
-fn env_text(name: &str) -> Option<String> {
-    crate::provider_environment::value(name)
-}
-
-fn home_directory() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map(PathBuf::from)
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

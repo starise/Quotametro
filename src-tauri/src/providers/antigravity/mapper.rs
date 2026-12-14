@@ -2,6 +2,7 @@ use chrono::DateTime;
 use serde_json::Value;
 
 use crate::models::{QuotaFormat, QuotaWindow};
+use crate::providers::json::number;
 
 const MODEL_BLACKLIST: [&str; 9] = [
     "MODEL_CHAT_20706",
@@ -356,13 +357,6 @@ fn title_case(value: &str) -> String {
         })
         .collect::<Vec<_>>()
         .join(" ")
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(test)]
