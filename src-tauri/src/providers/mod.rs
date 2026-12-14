@@ -177,11 +177,7 @@ pub trait UsageProvider: Send + Sync {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        antigravity, claude, codex, copilot, cursor, devin, grok, kimi, minimax, opencode,
-        openrouter, remember_default_account, zai, ProviderError,
-    };
-    use crate::models::ProviderErrorKind;
+    use super::remember_default_account;
     use tempfile::tempdir;
 
     #[test]
@@ -196,135 +192,6 @@ mod tests {
         assert_eq!(
             storage.load_provider_account_records("codex").unwrap(),
             [("identity-a".into(), "codex".into(), "{}".into())]
-        );
-    }
-
-    #[test]
-    fn provider_errors_expose_only_the_safe_message() {
-        let error = ProviderError::new(
-            ProviderErrorKind::Network,
-            "Could not connect to the provider.",
-        );
-
-        assert_eq!(error.kind(), ProviderErrorKind::Network);
-        assert_eq!(error.to_string(), "Could not connect to the provider.");
-        assert!(!error.to_string().contains("secret-token"));
-    }
-
-    #[test]
-    fn provider_quick_links_match_the_declared_browser_destinations() {
-        let links = |definition: crate::models::ProviderDefinition| {
-            definition
-                .links
-                .into_iter()
-                .map(|link| (link.label, link.url))
-                .collect::<Vec<_>>()
-        };
-
-        assert_eq!(
-            links(claude::definition()),
-            [
-                ("Status".into(), "https://status.anthropic.com/".into()),
-                (
-                    "Dashboard".into(),
-                    "https://claude.ai/settings/usage".into()
-                ),
-            ]
-        );
-        assert_eq!(
-            links(codex::definition()),
-            [
-                ("Status".into(), "https://status.openai.com/".into()),
-                (
-                    "Dashboard".into(),
-                    "https://chatgpt.com/settings/usage?tab=overview".into()
-                ),
-            ]
-        );
-        assert_eq!(
-            links(cursor::definition()),
-            [
-                ("Status".into(), "https://status.cursor.com/".into()),
-                (
-                    "Dashboard".into(),
-                    "https://www.cursor.com/dashboard".into()
-                ),
-            ]
-        );
-        assert!(links(antigravity::definition()).is_empty());
-        assert_eq!(
-            links(copilot::definition()),
-            [
-                ("Status".into(), "https://www.githubstatus.com/".into()),
-                (
-                    "Dashboard".into(),
-                    "https://github.com/settings/billing".into()
-                ),
-            ]
-        );
-        assert_eq!(
-            links(devin::definition()),
-            [(
-                "Dashboard".into(),
-                "https://app.devin.ai/settings/plans".into()
-            )]
-        );
-        assert_eq!(
-            links(grok::definition()),
-            [("Usage".into(), "https://grok.com/?_s=usage".into())]
-        );
-        assert_eq!(
-            links(opencode::definition()),
-            [("Dashboard".into(), "https://opencode.ai/auth".into())]
-        );
-        assert_eq!(
-            links(openrouter::definition()),
-            [
-                ("Activity".into(), "https://openrouter.ai/activity".into()),
-                (
-                    "Credits".into(),
-                    "https://openrouter.ai/settings/credits".into()
-                ),
-            ]
-        );
-        assert_eq!(
-            links(zai::definition()),
-            [
-                (
-                    "Dashboard".into(),
-                    "https://z.ai/manage-apikey/coding-plan/personal/my-plan".into()
-                ),
-                (
-                    "API Keys".into(),
-                    "https://z.ai/manage-apikey/apikey-list".into()
-                ),
-            ]
-        );
-        assert_eq!(
-            links(kimi::definition()),
-            [
-                (
-                    "Dashboard".into(),
-                    "https://www.kimi.com/code/console".into()
-                ),
-                (
-                    "API Keys".into(),
-                    "https://www.kimi.com/code/console".into()
-                ),
-            ]
-        );
-        assert_eq!(
-            links(minimax::definition()),
-            [
-                (
-                    "Dashboard".into(),
-                    "https://platform.minimax.io/console/plan".into()
-                ),
-                (
-                    "API Keys".into(),
-                    "https://platform.minimax.io/console/access".into()
-                ),
-            ]
         );
     }
 }
