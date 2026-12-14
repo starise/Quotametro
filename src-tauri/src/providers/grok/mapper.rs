@@ -3,6 +3,7 @@ use reqwest::StatusCode;
 use serde_json::Value;
 
 use crate::models::{QuotaFormat, QuotaWindow, StatusMetric, StatusTone};
+use crate::providers::json::number;
 
 use super::{client::GrokResponse, GrokError};
 
@@ -120,7 +121,7 @@ fn decode_credits(body: &Value) -> Result<CreditsConfig, GrokError> {
     };
 
     let reported_percent = match config.get("creditUsagePercent") {
-        Some(value) => Some(finite_number(value).ok_or(GrokError::InvalidResponse)?),
+        Some(value) => Some(number(value).ok_or(GrokError::InvalidResponse)?),
         None => None,
     };
     let on_demand_cap = money_cents(config, "onDemandCap")?;
@@ -158,9 +159,7 @@ fn money_cents(
     };
     let object = value.as_object().ok_or(GrokError::InvalidResponse)?;
     match object.get("val") {
-        Some(value) => finite_number(value)
-            .map(Some)
-            .ok_or(GrokError::InvalidResponse),
+        Some(value) => number(value).map(Some).ok_or(GrokError::InvalidResponse),
         None => Ok(Some(0.0)),
     }
 }
@@ -169,13 +168,6 @@ fn date(value: Option<&Value>) -> Option<DateTime<Utc>> {
     DateTime::parse_from_rfc3339(value?.as_str()?.trim())
         .ok()
         .map(|date| date.to_utc())
-}
-
-fn finite_number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
-        .filter(|value: &f64| value.is_finite())
 }
 
 #[cfg(test)]

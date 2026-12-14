@@ -2,6 +2,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
+use crate::providers::json::number;
 
 use super::{client::UsageResponse, CodexError};
 
@@ -189,7 +190,7 @@ fn window_candidate<'a>(
     Some(WindowCandidate {
         window,
         used_percent: window
-            .and_then(|window| number(window.get("used_percent")))
+            .and_then(|window| window.get("used_percent").and_then(number))
             .or(header_fallback),
         fallback_kind,
     })
@@ -233,7 +234,9 @@ fn map_array_windows(windows: Option<&Value>, now: DateTime<Utc>) -> Vec<QuotaWi
         .and_then(Value::as_array)
         .into_iter()
         .flatten()
-        .filter(|window| window.is_object() && number(window.get("used_percent")).is_some())
+        .filter(|window| {
+            window.is_object() && window.get("used_percent").and_then(number).is_some()
+        })
         .collect::<Vec<_>>();
     let kinds = windows
         .iter()
@@ -268,7 +271,7 @@ fn map_array_windows(windows: Option<&Value>, now: DateTime<Utc>) -> Vec<QuotaWi
         let window = window?;
         let candidate = WindowCandidate {
             window: Some(window),
-            used_percent: number(window.get("used_percent")),
+            used_percent: window.get("used_percent").and_then(number),
             fallback_kind: kind,
         };
         map_window(id, label, candidate, kind.default_period(), now)
@@ -277,7 +280,7 @@ fn map_array_windows(windows: Option<&Value>, now: DateTime<Utc>) -> Vec<QuotaWi
 }
 
 fn array_window_kind(window: &Value) -> Option<WindowKind> {
-    let seconds = number(window.get("limit_window_seconds"))?;
+    let seconds = window.get("limit_window_seconds").and_then(number)?;
     if seconds == SESSION_PERIOD_SECONDS as f64 {
         Some(WindowKind::Session)
     } else if seconds >= MONTHLY_PERIOD_SECONDS as f64 {
@@ -290,7 +293,7 @@ fn array_window_kind(window: &Value) -> Option<WindowKind> {
 }
 
 fn exact_kind(window: Option<&Value>) -> Option<WindowKind> {
-    match window.and_then(|window| number(window.get("limit_window_seconds"))) {
+    match window.and_then(|window| window.get("limit_window_seconds").and_then(number)) {
         Some(seconds) if seconds == SESSION_PERIOD_SECONDS as f64 => Some(WindowKind::Session),
         Some(seconds) if seconds == WEEKLY_PERIOD_SECONDS as f64 => Some(WindowKind::Weekly),
         _ => None,
@@ -306,16 +309,20 @@ fn map_window(
 ) -> Option<QuotaWindow> {
     let used_percent = candidate.used_percent?;
     let resets_at = candidate.window.and_then(|window| {
-        number(window.get("reset_at"))
+        window
+            .get("reset_at")
+            .and_then(number)
             .and_then(timestamp)
             .or_else(|| {
-                number(window.get("reset_after_seconds"))
+                window
+                    .get("reset_after_seconds")
+                    .and_then(number)
                     .map(|seconds| now + Duration::milliseconds((seconds * 1000.0) as i64))
             })
     });
     let period_seconds = candidate
         .window
-        .and_then(|window| number(window.get("limit_window_seconds")))
+        .and_then(|window| window.get("limit_window_seconds").and_then(number))
         .map(|value| value.max(0.0) as u64)
         .unwrap_or(default_period);
     Some(QuotaWindow {
@@ -336,7 +343,7 @@ fn map_window(
 
 fn map_reset_credits(body: &Value, dedicated: Option<&UsageResponse>) -> Option<ValueMetric> {
     let source = reset_credits_source(body, dedicated)?;
-    let count = number(source.get("available_count"))?;
+    let count = source.get("available_count").and_then(number)?;
     if count < 0.0 {
         return None;
     }
@@ -374,7 +381,13 @@ fn reset_credits_source<'a>(
     dedicated: Option<&'a UsageResponse>,
 ) -> Option<&'a Value> {
     if let Some(response) = dedicated.filter(|response| response.status.is_success()) {
-        if response.body.is_object() && number(response.body.get("available_count")).is_some() {
+        if response.body.is_object()
+            && response
+                .body
+                .get("available_count")
+                .and_then(number)
+                .is_some()
+        {
             return Some(&response.body);
         }
     }
@@ -410,7 +423,7 @@ fn credits_metric(remaining: f64) -> ValueMetric {
 
 fn read_credits_remaining(response: &UsageResponse) -> Option<f64> {
     if let Some(credits) = response.body.get("credits") {
-        if let Some(balance) = number(credits.get("balance")) {
+        if let Some(balance) = credits.get("balance").and_then(number) {
             return Some(balance);
         }
         if credits.get("has_credits").and_then(Value::as_bool) == Some(false) {
@@ -426,7 +439,7 @@ fn parse_expiry(value: Option<&Value>) -> Option<DateTime<Utc>> {
             .ok()
             .map(|date| date.to_utc());
     }
-    number(value).and_then(timestamp)
+    value.and_then(number).and_then(timestamp)
 }
 
 fn timestamp(seconds: f64) -> Option<DateTime<Utc>> {
@@ -443,15 +456,6 @@ fn header_number(response: &UsageResponse, name: &str) -> Option<f64> {
         .headers
         .get(name)
         .and_then(|value| value.parse().ok())
-}
-
-fn number(value: Option<&Value>) -> Option<f64> {
-    value.and_then(|value| {
-        value
-            .as_f64()
-            .or_else(|| value.as_str().and_then(|text| text.parse().ok()))
-            .filter(|number| number.is_finite())
-    })
 }
 
 fn format_plan(value: Option<&Value>) -> Option<String> {

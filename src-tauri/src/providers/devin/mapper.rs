@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
+use crate::providers::json::number;
 
 use super::DevinError;
 
@@ -174,17 +175,6 @@ fn unix_seconds(value: &Value) -> Option<DateTime<Utc>> {
         return None;
     }
     DateTime::from_timestamp_millis(milliseconds.trunc() as i64)
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| {
-            value
-                .as_str()
-                .and_then(|value| value.trim().parse::<f64>().ok())
-        })
-        .filter(|value| value.is_finite())
 }
 
 fn bool_value(value: &Value) -> Option<bool> {

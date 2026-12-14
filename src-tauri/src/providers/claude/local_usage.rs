@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
+use crate::providers::json::number;
 use crate::{
     models::UsageHistory,
     pricing::{ModelPricing, TokenBreakdown},
@@ -495,10 +496,6 @@ fn aggregate_into(
 
 fn integer(value: Option<&Value>) -> Option<u64> {
     value?.as_u64()
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value.as_f64()
 }
 
 fn is_semver_prefix(value: &str) -> bool {

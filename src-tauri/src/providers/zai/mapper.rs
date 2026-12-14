@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::models::{QuotaFormat, QuotaWindow};
+use crate::providers::json::number;
 
 use super::ZaiError;
 
@@ -103,8 +104,13 @@ struct TokenWindow {
 fn classify_token_window(
     entry: &serde_json::Map<String, Value>,
 ) -> Result<Option<TokenWindow>, ZaiError> {
-    let unit = number(entry.get("unit")).ok_or(ZaiError::InvalidResponse)?;
-    let count = number(entry.get("number"))
+    let unit = entry
+        .get("unit")
+        .and_then(number)
+        .ok_or(ZaiError::InvalidResponse)?;
+    let count = entry
+        .get("number")
+        .and_then(number)
         .filter(|value| *value > 0.0)
         .ok_or(ZaiError::InvalidResponse)?;
     let unit_seconds = match unit {
@@ -133,7 +139,9 @@ fn percent_quota(
     entry: &serde_json::Map<String, Value>,
     window: TokenWindow,
 ) -> Result<QuotaWindow, ZaiError> {
-    let used_percent = number(entry.get("percentage"))
+    let used_percent = entry
+        .get("percentage")
+        .and_then(number)
         .ok_or(ZaiError::InvalidResponse)?
         .clamp(0.0, 100.0);
     let (id, label) = match window.kind {
@@ -157,10 +165,14 @@ fn percent_quota(
 }
 
 fn mcp_quota(entry: &serde_json::Map<String, Value>) -> Result<QuotaWindow, ZaiError> {
-    let used = number(entry.get("currentValue"))
+    let used = entry
+        .get("currentValue")
+        .and_then(number)
         .filter(|value| *value >= 0.0)
         .ok_or(ZaiError::InvalidResponse)?;
-    let limit = number(entry.get("usage"))
+    let limit = entry
+        .get("usage")
+        .and_then(number)
         .filter(|value| *value >= 0.0)
         .ok_or(ZaiError::InvalidResponse)?;
     Ok(QuotaWindow {
@@ -189,21 +201,11 @@ fn matches_limit(entry: &serde_json::Map<String, Value>, expected: &str) -> bool
 }
 
 fn reset_time(value: Option<&Value>) -> Option<DateTime<Utc>> {
-    let milliseconds = number(value)?;
+    let milliseconds = value.and_then(number)?;
     if milliseconds < i64::MIN as f64 || milliseconds > i64::MAX as f64 {
         return None;
     }
     DateTime::from_timestamp_millis(milliseconds.trunc() as i64)
-}
-
-fn number(value: Option<&Value>) -> Option<f64> {
-    value
-        .and_then(|value| {
-            value
-                .as_f64()
-                .or_else(|| value.as_str().and_then(|text| text.trim().parse().ok()))
-        })
-        .filter(|value| value.is_finite())
 }
 
 #[cfg(test)]

@@ -10,6 +10,7 @@ mod detection;
 pub mod devin;
 pub mod grok;
 mod http;
+mod json;
 pub mod kimi;
 mod log_usage;
 pub mod minimax;

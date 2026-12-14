@@ -1,11 +1,11 @@
 use std::path::{Path, PathBuf};
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use chrono::{DateTime, Duration, Utc};
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 
 use crate::providers::credential_store::{read_generic_password, write_generic_password};
+use crate::providers::json::{jwt_claims, number};
 
 use super::CursorError;
 
@@ -279,28 +279,12 @@ fn keychain_accounts() -> Vec<String> {
 }
 
 pub fn token_subject(token: Option<&str>) -> Option<String> {
-    jwt_payload(token?)?
-        .get("sub")?
-        .as_str()
-        .and_then(non_empty)
+    jwt_claims(token?)?.get("sub")?.as_str().and_then(non_empty)
 }
 
 fn token_expiration(token: &str) -> Option<DateTime<Utc>> {
-    let seconds = jwt_payload(token)?.get("exp").and_then(number)?;
+    let seconds = jwt_claims(token)?.get("exp").and_then(number)?;
     DateTime::from_timestamp(seconds as i64, 0)
-}
-
-fn jwt_payload(token: &str) -> Option<Value> {
-    let payload = token.split('.').nth(1)?;
-    let decoded = URL_SAFE_NO_PAD.decode(payload).ok()?;
-    serde_json::from_slice(&decoded).ok()
-}
-
-fn number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
-        .filter(|value| value.is_finite())
 }
 
 fn non_empty(value: impl AsRef<str>) -> Option<String> {

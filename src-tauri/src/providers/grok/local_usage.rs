@@ -8,6 +8,7 @@ use chrono::{DateTime, Local, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::providers::json::number;
 use crate::{
     models::UsageHistory,
     pricing::{ModelPricing, TokenBreakdown},
@@ -220,20 +221,13 @@ fn aggregate(events: Vec<TokenEvent>, now: DateTime<Utc>, pricing: &ModelPricing
 }
 
 fn integer_u64(value: &Value) -> Option<u64> {
-    finite_number(value)
+    number(value)
         .filter(|number| *number >= 0.0)
         .map(|number| number.trunc() as u64)
 }
 
 fn integer_i64(value: &Value) -> Option<i64> {
-    finite_number(value).map(|number| number.trunc() as i64)
-}
-
-fn finite_number(value: &Value) -> Option<f64> {
-    value
-        .as_f64()
-        .or_else(|| value.as_str().and_then(|value| value.parse().ok()))
-        .filter(|number: &f64| number.is_finite())
+    number(value).map(|number| number.trunc() as i64)
 }
 
 #[cfg(test)]
