@@ -389,7 +389,7 @@ pub fn run() {
                 SettingsService::new_deferred(storage.clone(), registry.clone())?;
             let settings = Arc::new(settings_service);
             let floating_window = desktop_integration.apply_window_mode(settings.get().window_mode);
-            let service = Arc::new(ProviderService::new_with_settings(
+            let service = Arc::new(ProviderService::new(
                 registry.clone(),
                 storage.clone(),
                 settings.clone(),

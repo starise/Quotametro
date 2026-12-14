@@ -38,13 +38,13 @@ pub fn project(window: &QuotaWindow, now: DateTime<Utc>) -> PaceProjection {
         };
     }
     if used <= 0.0 {
-        return level_projection(used);
+        return level_projection();
     }
     let Some(resets_at) = window.resets_at else {
-        return level_projection(used);
+        return level_projection();
     };
     if window.period_seconds == 0 || resets_at <= now {
-        return level_projection(used);
+        return level_projection();
     }
     let period = Duration::seconds(window.period_seconds as i64);
     let starts_at = resets_at - period;
@@ -56,7 +56,7 @@ pub fn project(window: &QuotaWindow, now: DateTime<Utc>) -> PaceProjection {
     let progress = (elapsed_seconds / window.period_seconds as f64).clamp(0.0, 1.0);
     // Very young windows carry too little signal for a useful burn-rate projection.
     if elapsed_seconds < (window.period_seconds as f64 * 0.01).max(60.0) {
-        return level_projection(used);
+        return level_projection();
     }
     let projected = used / progress;
     if projected <= 90.0 {
@@ -68,7 +68,7 @@ pub fn project(window: &QuotaWindow, now: DateTime<Utc>) -> PaceProjection {
         };
     }
     if used < 5.0 {
-        return level_projection(used);
+        return level_projection();
     }
     if projected <= 100.0 {
         return PaceProjection {
@@ -141,7 +141,7 @@ fn is_visibly_spent(window: &QuotaWindow, used_percent: f64) -> bool {
     (100.0 - used_percent).round() <= 0.0
 }
 
-fn level_projection(_used: f64) -> PaceProjection {
+fn level_projection() -> PaceProjection {
     PaceProjection {
         severity: PaceSeverity::Untracked,
         projected_used_percent: None,

@@ -40,34 +40,15 @@ pub struct ProviderService {
 }
 
 impl ProviderService {
-    #[cfg(test)]
-    pub fn new(registry: Arc<ProviderRegistry>, storage: Arc<Storage>) -> Self {
-        Self::with_refresh_timeout_and_settings(registry, storage, PROVIDER_REFRESH_TIMEOUT, None)
-    }
-
-    pub fn new_with_settings(
+    pub fn new(
         registry: Arc<ProviderRegistry>,
         storage: Arc<Storage>,
         settings: Arc<SettingsService>,
     ) -> Self {
-        Self::with_refresh_timeout_and_settings(
-            registry,
-            storage,
-            PROVIDER_REFRESH_TIMEOUT,
-            Some(settings),
-        )
+        Self::with_refresh_timeout(registry, storage, PROVIDER_REFRESH_TIMEOUT, Some(settings))
     }
 
-    #[cfg(test)]
     fn with_refresh_timeout(
-        registry: Arc<ProviderRegistry>,
-        storage: Arc<Storage>,
-        refresh_timeout: Duration,
-    ) -> Self {
-        Self::with_refresh_timeout_and_settings(registry, storage, refresh_timeout, None)
-    }
-
-    fn with_refresh_timeout_and_settings(
         registry: Arc<ProviderRegistry>,
         storage: Arc<Storage>,
         refresh_timeout: Duration,
@@ -273,7 +254,7 @@ impl ProviderService {
                 }
             };
             let refresh_result = refresh_result.and_then(|refresh| {
-                validate_snapshot(&self.registry, &provider_id, refresh.snapshot.clone())?;
+                validate_snapshot(&self.registry, &provider_id, &refresh.snapshot)?;
                 Ok(refresh)
             });
             match &refresh_result {
@@ -349,16 +330,6 @@ impl ProviderService {
         }
     }
 
-    #[cfg(test)]
-    async fn refresh_enabled(
-        self: &Arc<Self>,
-        provider_ids: &[String],
-        force: bool,
-    ) -> UsageViewState {
-        self.refresh_enabled_with_progress(provider_ids, force, |_| {})
-            .await
-    }
-
     pub async fn refresh_enabled_with_progress<F>(
         self: &Arc<Self>,
         provider_ids: &[String],
@@ -406,12 +377,6 @@ impl ProviderService {
             started.elapsed().as_millis()
         );
         self.state()
-    }
-
-    #[cfg(test)]
-    async fn refresh_all(self: &Arc<Self>, provider_ids: &[String], force: bool) -> UsageViewState {
-        self.refresh_all_with_progress(provider_ids, force, |_| {})
-            .await
     }
 
     pub async fn refresh_all_with_progress<F>(
@@ -558,8 +523,8 @@ impl RefreshFlight {
 fn validate_snapshot(
     registry: &ProviderRegistry,
     provider_id: &str,
-    snapshot: ProviderSnapshot,
-) -> Result<ProviderSnapshot, ProviderError> {
+    snapshot: &ProviderSnapshot,
+) -> Result<(), ProviderError> {
     let Some(definition) = registry.definition(provider_id) else {
         return Err(snapshot_contract_error());
     };
@@ -638,7 +603,7 @@ fn validate_snapshot(
     {
         return Err(snapshot_contract_error());
     }
-    Ok(snapshot)
+    Ok(())
 }
 
 fn has_duplicate_ids<'a>(mut ids: impl Iterator<Item = &'a str>) -> bool {
@@ -978,7 +943,12 @@ mod tests {
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
 
         storage.save_snapshot(&test_snapshot("cached")).unwrap();
-        let fresh_service = ProviderService::new(registry.clone(), storage.clone());
+        let fresh_service = ProviderService::with_refresh_timeout(
+            registry.clone(),
+            storage.clone(),
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        );
         let fresh = fresh_service.state();
         let fresh = fresh.providers.get("cached").unwrap();
         assert_eq!(fresh.source, SnapshotSource::Cache);
@@ -987,7 +957,12 @@ mod tests {
         let mut old_snapshot = test_snapshot("cached");
         old_snapshot.refreshed_at = Utc::now() - STALE_AFTER - chrono::Duration::seconds(1);
         storage.save_snapshot(&old_snapshot).unwrap();
-        let old_service = ProviderService::new(registry, storage);
+        let old_service = ProviderService::with_refresh_timeout(
+            registry,
+            storage,
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        );
         let old = old_service.state();
         assert!(old.providers.get("cached").unwrap().stale);
     }
@@ -1016,7 +991,7 @@ mod tests {
             )
             .unwrap();
 
-        let service = Arc::new(ProviderService::new_with_settings(
+        let service = Arc::new(ProviderService::new(
             registry,
             storage.clone(),
             settings.clone(),
@@ -1055,7 +1030,7 @@ mod tests {
 
         let mut wrong_provider = snapshot.clone();
         wrong_provider.provider_id = "other".into();
-        assert!(validate_snapshot(&registry, "contract", wrong_provider).is_err());
+        assert!(validate_snapshot(&registry, "contract", &wrong_provider).is_err());
 
         let mut unknown_source = snapshot;
         unknown_source.quotas.push(crate::models::QuotaWindow {
@@ -1072,7 +1047,7 @@ mod tests {
             source_note: None,
             currency: None,
         });
-        assert!(validate_snapshot(&registry, "contract", unknown_source).is_err());
+        assert!(validate_snapshot(&registry, "contract", &unknown_source).is_err());
     }
 
     #[test]
@@ -1130,25 +1105,25 @@ mod tests {
             subtitle: None,
         });
 
-        assert!(validate_snapshot(&registry, "dynamic", snapshot.clone()).is_ok());
+        assert!(validate_snapshot(&registry, "dynamic", &snapshot).is_ok());
 
         let mut missing_unit = snapshot.clone();
         missing_unit.quotas[0].unit = Some(" ".into());
-        assert!(validate_snapshot(&registry, "dynamic", missing_unit).is_err());
+        assert!(validate_snapshot(&registry, "dynamic", &missing_unit).is_err());
 
         let mut missing_estimate_source = snapshot.clone();
         missing_estimate_source.quotas[0].estimated = true;
-        assert!(validate_snapshot(&registry, "dynamic", missing_estimate_source).is_err());
+        assert!(validate_snapshot(&registry, "dynamic", &missing_estimate_source).is_err());
 
         let mut duplicate_quota = snapshot.clone();
         duplicate_quota
             .quotas
             .push(duplicate_quota.quotas[0].clone());
-        assert!(validate_snapshot(&registry, "dynamic", duplicate_quota).is_err());
+        assert!(validate_snapshot(&registry, "dynamic", &duplicate_quota).is_err());
 
         let mut unknown_status = snapshot;
         unknown_status.status_metrics[0].id = "unknown".into();
-        assert!(validate_snapshot(&registry, "dynamic", unknown_status).is_err());
+        assert!(validate_snapshot(&registry, "dynamic", &unknown_status).is_err());
     }
 
     #[test]
@@ -1171,18 +1146,27 @@ mod tests {
             })
             .collect();
         let registry = Arc::new(ProviderRegistry::new(providers).unwrap());
-        let service = Arc::new(ProviderService::new(registry, storage));
+        let service = Arc::new(ProviderService::with_refresh_timeout(
+            registry,
+            storage,
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        ));
 
-        tauri::async_runtime::block_on(
-            service.refresh_enabled(&["claude".into(), "antigravity".into()], true),
-        );
+        tauri::async_runtime::block_on(service.refresh_enabled_with_progress(
+            &["claude".into(), "antigravity".into()],
+            true,
+            |_| {},
+        ));
 
         assert_eq!(maximum.load(Ordering::SeqCst), 2);
         assert!(service.state().last_full_refresh_at.is_none());
 
-        let completed = tauri::async_runtime::block_on(
-            service.refresh_all(&["claude".into(), "antigravity".into()], true),
-        );
+        let completed = tauri::async_runtime::block_on(service.refresh_all_with_progress(
+            &["claude".into(), "antigravity".into()],
+            true,
+            |_| {},
+        ));
         assert!(completed.last_full_refresh_at.is_some());
     }
 
@@ -1210,6 +1194,7 @@ mod tests {
             registry,
             storage.clone(),
             Duration::from_millis(250),
+            None,
         ));
 
         let (timed_out, queued) =
@@ -1355,6 +1340,7 @@ mod tests {
             registry,
             storage,
             Duration::from_secs(1),
+            None,
         ));
 
         let first_service = service.clone();
@@ -1398,7 +1384,12 @@ mod tests {
             delay: Duration::from_millis(80),
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
-        let service = Arc::new(ProviderService::new(registry, storage));
+        let service = Arc::new(ProviderService::with_refresh_timeout(
+            registry,
+            storage,
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        ));
 
         tauri::async_runtime::block_on(async {
             tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
@@ -1450,7 +1441,12 @@ mod tests {
             delay: Duration::from_millis(60),
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
-        let service = Arc::new(ProviderService::new(registry, storage));
+        let service = Arc::new(ProviderService::with_refresh_timeout(
+            registry,
+            storage,
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        ));
 
         tauri::async_runtime::block_on(async {
             tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
@@ -1525,6 +1521,7 @@ mod tests {
             registry,
             storage.clone(),
             Duration::from_millis(40),
+            None,
         ));
         let observations = Arc::new(Mutex::new(Vec::new()));
         let observed = observations.clone();
@@ -1579,7 +1576,12 @@ mod tests {
             failures_before_success: usize::MAX,
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
-        let service = Arc::new(ProviderService::new(registry, storage));
+        let service = Arc::new(ProviderService::with_refresh_timeout(
+            registry,
+            storage,
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        ));
 
         tauri::async_runtime::block_on(service.refresh("failing", false));
         tauri::async_runtime::block_on(service.refresh("failing", false));
@@ -1608,7 +1610,12 @@ mod tests {
             failures_before_success: 1,
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
-        let service = Arc::new(ProviderService::new(registry, storage));
+        let service = Arc::new(ProviderService::with_refresh_timeout(
+            registry,
+            storage,
+            PROVIDER_REFRESH_TIMEOUT,
+            None,
+        ));
 
         service
             .last_live_refresh

@@ -49,12 +49,6 @@ pub fn remember_default_account(
     let records = storage.load_provider_account_records(family)?;
     if records
         .iter()
-        .any(|(known_identity, provider_id, _)| known_identity == identity && provider_id == family)
-    {
-        return Ok(());
-    }
-    if records
-        .iter()
         .any(|(known_identity, provider_id, _)| known_identity == identity || provider_id == family)
     {
         return Ok(());
