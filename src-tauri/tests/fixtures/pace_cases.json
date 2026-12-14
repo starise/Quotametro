@@ -1,0 +1,243 @@
+{
+  "now": "2026-07-10T12:00:00Z",
+  "cases": [
+    {
+      "name": "no usage stays untracked",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 0,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "level", "projectedUsedPercent": null }
+    },
+    {
+      "name": "even pace is healthy",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 30,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "healthy", "projectedUsedPercent": 60 }
+    },
+    {
+      "name": "exactly 90 percent projected is still healthy",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 45,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "healthy", "projectedUsedPercent": 90 }
+    },
+    {
+      "name": "projection just above 90 percent is close",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 45.25,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "close", "projectedUsedPercent": 90.5 }
+    },
+    {
+      "name": "projection well above 90 percent is close",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 46,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "close", "projectedUsedPercent": 92 }
+    },
+    {
+      "name": "projection rounding to 100 percent is running out",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 49.8,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "runningOut", "projectedUsedPercent": 99.6 }
+    },
+    {
+      "name": "projection over the limit is running out",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 60,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "runningOut", "projectedUsedPercent": 120 }
+    },
+    {
+      "name": "usage rounding to 100 percent is spent",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 99.6,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "spent", "projectedUsedPercent": 100 }
+    },
+    {
+      "name": "dollar Quota with no cents left is spent despite its percentage",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 90,
+        "resetsAt": "2026-07-10T13:23:20Z",
+        "periodSeconds": 10000,
+        "format": "dollars",
+        "usedValue": 19.996,
+        "limitValue": 20
+      },
+      "expected": { "severity": "spent", "projectedUsedPercent": 100 }
+    },
+    {
+      "name": "dollar Quota with money left is projected from its percentage",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 50,
+        "resetsAt": "2026-07-10T12:33:20Z",
+        "periodSeconds": 10000,
+        "format": "dollars",
+        "usedValue": 10,
+        "limitValue": 20
+      },
+      "expected": { "severity": "healthy", "projectedUsedPercent": 62.5 }
+    },
+    {
+      "name": "window younger than one percent of its period is untracked",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 1,
+        "resetsAt": "2026-07-10T14:45:10Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "level", "projectedUsedPercent": null }
+    },
+    {
+      "name": "window younger than one minute is untracked",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 1,
+        "resetsAt": "2026-07-10T12:59:01Z",
+        "periodSeconds": 3600,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "level", "projectedUsedPercent": null }
+    },
+    {
+      "name": "window past the young-window guard is projected",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 1,
+        "resetsAt": "2026-07-10T14:44:10Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "healthy", "projectedUsedPercent": 66.6667 }
+    },
+    {
+      "name": "alarming projection under five percent used is untracked",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 4,
+        "resetsAt": "2026-07-10T14:43:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "level", "projectedUsedPercent": null }
+    },
+    {
+      "name": "alarming projection at five percent used is running out",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 5,
+        "resetsAt": "2026-07-10T14:43:20Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "runningOut", "projectedUsedPercent": 250 }
+    },
+    {
+      "name": "window past its reset is untracked",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 50,
+        "resetsAt": "2026-07-10T11:59:00Z",
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "level", "projectedUsedPercent": null }
+    },
+    {
+      "name": "window without a reset is untracked",
+      "window": {
+        "id": "q",
+        "label": "Q",
+        "usedPercent": 50,
+        "resetsAt": null,
+        "periodSeconds": 10000,
+        "format": "percent",
+        "usedValue": null,
+        "limitValue": null
+      },
+      "expected": { "severity": "level", "projectedUsedPercent": null }
+    }
+  ]
+}

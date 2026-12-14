@@ -946,4 +946,31 @@ mod tests {
         evaluator.prune(&settings);
         assert!(evaluator.states.lock().unwrap().is_empty());
     }
+
+    #[test]
+    fn projection_matches_the_shared_pace_cases() {
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../tests/fixtures/pace_cases.json")).unwrap();
+        let now: chrono::DateTime<Utc> = fixture["now"].as_str().unwrap().parse().unwrap();
+        for case in fixture["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let window: QuotaWindow = serde_json::from_value(case["window"].clone()).unwrap();
+            let projection = project(&window, now);
+            let severity = match projection.severity {
+                PaceSeverity::Untracked => "level",
+                PaceSeverity::Healthy => "healthy",
+                PaceSeverity::Close => "close",
+                PaceSeverity::RunningOut => "runningOut",
+                PaceSeverity::Spent => "spent",
+            };
+            assert_eq!(severity, case["expected"]["severity"], "{name}");
+            match case["expected"]["projectedUsedPercent"].as_f64() {
+                Some(expected) => {
+                    let actual = projection.projected_used_percent.expect(name);
+                    assert!((actual - expected).abs() < 0.001, "{name}: {actual}");
+                }
+                None => assert_eq!(projection.projected_used_percent, None, "{name}"),
+            }
+        }
+    }
 }

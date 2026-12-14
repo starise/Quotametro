@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import paceCasesSource from '../../src-tauri/tests/fixtures/pace_cases.json?raw';
 import { formatLimit, formatReset, paceTooltip, projectPace } from './pacing';
 import type { QuotaWindow } from './types';
 
@@ -118,5 +119,27 @@ describe('quota pacing', () => {
     expect(dayPeriod).toBeTruthy();
     expect(twelveHour).toContain(dayPeriod);
     expect(twentyFourHour).not.toContain(dayPeriod);
+  });
+});
+
+describe('pace parity cases', () => {
+  const fixture: {
+    now: string;
+    cases: {
+      name: string;
+      window: Omit<QuotaWindow, 'estimated'>;
+      expected: { severity: string; projectedUsedPercent: number | null };
+    }[];
+  } = JSON.parse(paceCasesSource);
+  const caseNow = new Date(fixture.now).getTime();
+
+  it.each(fixture.cases)('$name', ({ window, expected }) => {
+    const projection = projectPace({ ...window, estimated: false }, caseNow);
+    expect(projection.severity).toBe(expected.severity);
+    if (expected.projectedUsedPercent === null) {
+      expect(projection.projectedUsedPercent).toBeNull();
+    } else {
+      expect(projection.projectedUsedPercent).toBeCloseTo(expected.projectedUsedPercent, 3);
+    }
   });
 });
