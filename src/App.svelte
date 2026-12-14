@@ -2,14 +2,9 @@
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import { onMount, tick } from 'svelte';
   import {
-    beginPanelResize,
     dismissMainWindow,
     getBootstrapState,
     getLogPath,
-    getPanelHeightBounds,
-    getPanelHeightMode,
-    getPanelResizeEdge,
-    lockPanelResizeAxis,
     onMainWindowHidden,
     onOpenScreen,
     onSettingsState,
@@ -18,8 +13,6 @@
     openProviderLink as openProviderLinkCommand,
     openLogFolder as openSystemLogFolder,
     openNotificationSettings as openSystemNotificationSettings,
-    type PanelHeightBounds,
-    type PanelHeightMode,
     type PanelResizeEdge,
     quitApplication,
     refreshProviderUsage,
@@ -28,8 +21,6 @@
     resetAllSettings as resetAllSettingsCommand,
     resetCustomization as resetCustomizationCommand,
     resetProviderCustomization as resetProviderCustomizationCommand,
-    setPanelHeightAutomatic,
-    setPanelHeightManual,
   } from './lib/backend';
   import ConfirmationSheet from './lib/ConfirmationSheet.svelte';
   import CustomizeProviderDetail from './lib/CustomizeProviderDetail.svelte';
@@ -41,6 +32,7 @@
   import { emptyProviderCatalog, ProviderCatalogIndex } from './lib/metrics';
   import { sharedMotion } from './lib/motion';
   import { horizontalPageTransition, shouldSlideBetweenScreens } from './lib/pageTransition';
+  import { PanelHeightController } from './lib/panelHeightController.svelte';
   import { PANEL_MIN_HEIGHT, panelMaximumHeight } from './lib/panelSizing';
   import { desktopPlatform, shortcutLabels } from './lib/platform';
   import { withProviderName } from './lib/providerNames';
@@ -106,21 +98,19 @@
   const providerDisplayName = (id: string) =>
     catalog.displayName(id, settingsState?.settings.providerNames);
   const updates = new UpdateController();
-  let resizeEdge = $state<PanelResizeEdge>(platform === 'windows' ? 'top' : 'bottom');
-  const renderedResizeEdge = $derived(floatingWindow ? 'bottom' : resizeEdge);
+  const panelHeight = new PanelHeightController({
+    initialEdge: platform === 'windows' ? 'top' : 'bottom',
+    onAutomatic: scheduleWindowFit,
+    onError: (message) => (settingsError = message),
+  });
+  const renderedResizeEdge = $derived(floatingWindow ? 'bottom' : panelHeight.edge);
   let panelViewportHeight = $state(window.innerHeight);
-  let panelHeightBounds = $state<PanelHeightBounds>();
-  let panelHeightMode = $state<PanelHeightMode>('automatic');
-  let panelHeightModeRequest = 0;
-  let panelHeightModeMutation: Promise<void> = Promise.resolve();
   let renameCard = $state<{ id: string; initialValue: string } | null>(null);
-  let lastResizeGripPointerAt = Number.NEGATIVE_INFINITY;
-  let panelResizeOperation: Promise<void> | null = null;
   const windowController = createWindowController({
     screen: () => screen,
     refreshing: () => anyRefreshing,
     reordering: () => reordering,
-    automatic: () => panelHeightMode === 'automatic',
+    automatic: () => panelHeight.mode === 'automatic',
     reducedMotion: () => reducedMotion,
     onError: (message) => (settingsError = message),
   });
@@ -204,7 +194,7 @@
     const windowModeChanged = settingsState?.settings.windowMode !== next.windowMode;
     if (windowModeChanged) beginContentMorph();
     const save = settingsController.save(next);
-    if (windowModeChanged) void save.finally(updatePanelResizeEdge);
+    if (windowModeChanged) void save.finally(() => panelHeight.refreshEdge());
   }
 
   function toggleFloatingWindow() {
@@ -397,18 +387,18 @@
     if (windowModeChanged) beginContentMorph();
     resettingAllSettings = true;
     try {
-      await panelHeightModeMutation;
+      await panelHeight.settled();
       await settingsController.runMutation((expectedSettingsRevision, expectedAccountRevision) =>
         resetAllSettingsCommand(expectedSettingsRevision, expectedAccountRevision),
       );
       customizationHistory = [];
-      updatePanelHeightMode();
-      updatePanelResizeEdge();
+      panelHeight.refreshMode();
+      panelHeight.refreshEdge();
       settingsError = null;
       showConfirmation('All settings restored');
     } catch {
       settingsError = 'Settings could not be reset.';
-      updatePanelHeightMode();
+      panelHeight.refreshMode();
     } finally {
       resettingAllSettings = false;
       settingsResetConfirmationOpen = false;
@@ -541,112 +531,12 @@
       closeOptionsMenu();
     }
   }
-  function updatePanelResizeEdge() {
-    if (!('__TAURI_INTERNALS__' in window)) return;
-    void getPanelResizeEdge()
-      .then((edge) => (resizeEdge = edge))
-      .catch(() => undefined);
-  }
-  function updatePanelHeightMode() {
-    if (!('__TAURI_INTERNALS__' in window)) return;
-    const request = ++panelHeightModeRequest;
-    void getPanelHeightMode()
-      .then((mode) => {
-        if (request !== panelHeightModeRequest) return;
-        panelHeightMode = mode;
-        if (mode === 'automatic') scheduleWindowFit();
-      })
-      .catch(() => undefined);
-  }
-  function acceptPanelHeightMode(mode: PanelHeightMode) {
-    panelHeightModeRequest += 1;
-    panelHeightMode = mode;
-  }
-  function updatePanelHeightBounds() {
-    if (!('__TAURI_INTERNALS__' in window)) return;
-    void getPanelHeightBounds()
-      .then((bounds) => (panelHeightBounds = bounds))
-      .catch(() => undefined);
-  }
-  function handlePanelResizeKeydown(event: KeyboardEvent, edge: PanelResizeEdge) {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing)
-      return;
-    if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown' && event.key !== 'Enter') return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (panelResizeOperation) return;
-    if (event.key === 'Enter') {
-      if (!event.repeat) void changePanelHeightMode('automatic');
-      return;
-    }
-
-    const grow = event.key === (edge === 'top' ? 'ArrowUp' : 'ArrowDown');
-    void changePanelHeightMode('manual', grow ? 24 : -24);
-  }
-  function handlePanelResizePointerDown(event: PointerEvent) {
-    if (event.button !== 0) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const pointerAt = event.timeStamp;
-    const repeatedPress = event.detail > 1 || pointerAt - lastResizeGripPointerAt <= 400;
-    lastResizeGripPointerAt = repeatedPress ? Number.NEGATIVE_INFINITY : pointerAt;
-    if (repeatedPress) {
-      const activeResize = panelResizeOperation;
-      void (async () => {
-        if (activeResize) await activeResize;
-        await changePanelHeightMode('automatic');
-      })();
-      return;
-    }
-    const operation = (async () => {
-      try {
-        await panelHeightModeMutation;
-        const edge = await beginPanelResize();
-        resizeEdge = edge;
-        // The native begin command has already persisted the current height as manual. Mirroring it
-        // here stops any in-flight frontend auto-fit without waiting for the first resize event.
-        acceptPanelHeightMode('manual');
-        // TODO(macOS): Tao 0.35 reports native resize dragging as unsupported and Tauri currently
-        // swallows that runtime error. Re-test after Tauri/Tao upgrades; add an AppKit fallback if
-        // upstream support is still unavailable.
-        await getCurrentWindow().startResizeDragging(edge === 'top' ? 'North' : 'South');
-      } catch {
-        settingsError = 'Quotametro panel resize could not be started.';
-      } finally {
-        await lockPanelResizeAxis().catch(() => undefined);
-        updatePanelHeightMode();
-      }
-    })();
-    panelResizeOperation = operation;
-    void operation.finally(() => {
-      if (panelResizeOperation === operation) panelResizeOperation = null;
-    });
-  }
   function handleFloatingWindowPointerDown(event: PointerEvent) {
     if (event.button !== 0 || !('__TAURI_INTERNALS__' in window)) return;
     event.preventDefault();
     void getCurrentWindow()
       .startDragging()
       .catch(() => (settingsError = 'Quotametro window could not be moved.'));
-  }
-  async function changePanelHeightMode(mode: PanelHeightMode, adjustment?: number) {
-    if (!('__TAURI_INTERNALS__' in window)) return;
-    const request = ++panelHeightModeRequest;
-    const operation = panelHeightModeMutation.then(() =>
-      mode === 'automatic' ? setPanelHeightAutomatic() : setPanelHeightManual(adjustment),
-    );
-    panelHeightModeMutation = operation.catch(() => undefined);
-    try {
-      await operation;
-      if (request === panelHeightModeRequest) updatePanelHeightMode();
-    } catch {
-      if (request !== panelHeightModeRequest) return;
-      settingsError =
-        adjustment === undefined
-          ? 'Quotametro could not change the panel height mode.'
-          : 'Quotametro panel height could not be adjusted.';
-      updatePanelHeightMode();
-    }
   }
   async function requestNotifications() {
     if (!settingsState) return;
@@ -686,12 +576,12 @@
     motionQuery.addEventListener('change', updateMotionPreference);
     const refreshWindowState = () => {
       void settingsController.refreshIfIdle();
-      updatePanelResizeEdge();
-      updatePanelHeightMode();
+      panelHeight.refreshEdge();
+      panelHeight.refreshMode();
       windowController.snapFit();
     };
-    updatePanelResizeEdge();
-    updatePanelHeightMode();
+    panelHeight.refreshEdge();
+    panelHeight.refreshMode();
     window.addEventListener('focus', refreshWindowState);
 
     const popover = document.querySelector<HTMLElement>('.popover');
@@ -818,16 +708,16 @@
     aria-describedby="panel-resize-instructions"
     aria-controls={settingsState ? 'panel-content' : undefined}
     aria-orientation="horizontal"
-    aria-valuemin={Math.min(panelViewportHeight, panelHeightBounds?.minimum ?? PANEL_MIN_HEIGHT)}
+    aria-valuemin={Math.min(panelViewportHeight, panelHeight.bounds?.minimum ?? PANEL_MIN_HEIGHT)}
     aria-valuemax={Math.max(
       panelViewportHeight,
-      panelHeightBounds?.maximum ?? panelMaximumHeight(window.screen.availHeight),
+      panelHeight.bounds?.maximum ?? panelMaximumHeight(window.screen.availHeight),
     )}
     aria-valuenow={panelViewportHeight}
     aria-valuetext={`${panelViewportHeight} pixels`}
-    onfocus={updatePanelHeightBounds}
-    onkeydown={(event) => handlePanelResizeKeydown(event, edge)}
-    onpointerdown={handlePanelResizePointerDown}
+    onfocus={() => panelHeight.refreshBounds()}
+    onkeydown={(event) => panelHeight.handleKeydown(event, edge)}
+    onpointerdown={(event) => panelHeight.handlePointerDown(event)}
   ></div>
 {/snippet}
 
@@ -952,9 +842,9 @@
               <SettingsScreen
                 settingsView={settingsState}
                 {platform}
-                {panelHeightMode}
+                panelHeightMode={panelHeight.mode}
                 onChange={saveSettings}
-                onPanelHeightModeChange={(mode) => void changePanelHeightMode(mode)}
+                onPanelHeightModeChange={(mode) => void panelHeight.changeMode(mode)}
                 onRequestNotifications={requestNotifications}
                 onOpenNotificationSettings={openNotificationSettings}
                 updateError={updates.error}
