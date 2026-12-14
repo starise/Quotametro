@@ -161,7 +161,7 @@ jobs:
               --verify-tag \
               --title "Quotametro ${RELEASE_TAG#v}" \
               --generate-notes \
-              --notes $'Quotametro desktop release for Windows and Linux on x64/ARM64. macOS availability is listed with the downloads.\n\nAutomatic updates are cryptographically signed. Linux in-app updates are supported by AppImage builds; Debian packages update through the package installer.'
+              --notes $'**Which file do I need?**\n\n- Windows: `_x64-setup.exe`, or `_arm64-setup.exe` on ARM devices\n- Linux: `.AppImage` updates itself; `.deb` updates through your package manager\n- macOS: `_universal.dmg`'
           fi
 
           release_id="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
