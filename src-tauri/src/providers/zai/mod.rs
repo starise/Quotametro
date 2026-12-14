@@ -1,4 +1,3 @@
-mod auth;
 mod client;
 mod mapper;
 
@@ -14,12 +13,14 @@ use crate::models::{
 };
 
 use self::{
-    auth::ZaiAuthStore,
     client::{ZaiClient, ZaiResponse},
     mapper::{is_no_coding_plan, map_usage},
 };
 
-use super::{ProviderError, UsageProvider};
+use super::{api_key::ApiKeyStore, ProviderError, UsageProvider};
+
+const ENVIRONMENT_NAMES: &[&str] = &["ZAI_API_KEY", "GLM_API_KEY"];
+const CONFIG_PATHS: &[&str] = &["~/.config/quotametro/zai.json", "~/.config/zai/key.json"];
 
 pub(crate) fn definition() -> ProviderDefinition {
     ProviderDefinition {
@@ -108,20 +109,20 @@ impl From<ZaiError> for ProviderError {
 }
 
 pub struct ZaiProvider {
-    auth: ZaiAuthStore,
+    auth: ApiKeyStore,
     client: Arc<ZaiClient>,
 }
 
 impl ZaiProvider {
     pub fn new() -> Result<Self, ProviderError> {
         Ok(Self {
-            auth: ZaiAuthStore::new(),
+            auth: ApiKeyStore::new_with_sources("zai", ENVIRONMENT_NAMES, CONFIG_PATHS),
             client: Arc::new(ZaiClient::new().map_err(ProviderError::from)?),
         })
     }
 
     #[cfg(test)]
-    fn with_dependencies(auth: ZaiAuthStore, client: ZaiClient) -> Self {
+    fn with_dependencies(auth: ApiKeyStore, client: ZaiClient) -> Self {
         Self {
             auth,
             client: Arc::new(client),
@@ -162,20 +163,24 @@ impl UsageProvider for ZaiProvider {
     }
 
     fn has_local_credentials(&self) -> bool {
-        self.auth.has_local_credentials()
+        self.auth.load().is_ok_and(|key| key.is_some())
     }
 
     fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
         let api_key = self
             .auth
             .load()
-            .map_err(ProviderError::from)?
+            .map_err(|_| ProviderError::from(ZaiError::CredentialStorage))?
             .ok_or_else(|| ProviderError::from(ZaiError::MissingKey))?;
         self.refresh_snapshot(api_key.as_str())
     }
 
     fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        Some(self.auth.status().map_err(ProviderError::from))
+        Some(
+            self.auth
+                .status()
+                .map_err(|_| ProviderError::from(ZaiError::CredentialStorage)),
+        )
     }
 
     fn supports_api_key_configuration(&self) -> bool {
@@ -183,11 +188,17 @@ impl UsageProvider for ZaiProvider {
     }
 
     fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
-        self.auth.save(value).map_err(ProviderError::from)
+        self.auth.save(value).map_err(|_| {
+            crate::app_warn!("auth:zai", "system credential store write failed");
+            ProviderError::from(ZaiError::CredentialStorage)
+        })
     }
 
     fn delete_api_key(&self) -> Result<(), ProviderError> {
-        self.auth.delete().map_err(ProviderError::from)
+        self.auth.delete().map_err(|_| {
+            crate::app_warn!("auth:zai", "system credential store delete failed");
+            ProviderError::from(ZaiError::CredentialStorage)
+        })
     }
 }
 
@@ -221,7 +232,7 @@ mod tests {
         },
     };
 
-    use super::{auth::ZaiAuthStore, client::ZaiClient, definition, ZaiProvider};
+    use super::{client::ZaiClient, definition, ZaiProvider};
 
     #[derive(Default)]
     struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
@@ -259,8 +270,8 @@ mod tests {
         }
     }
 
-    fn auth(key: Option<&str>) -> ZaiAuthStore {
-        ZaiAuthStore::with_store(ApiKeyStore::with_backends(
+    fn auth(key: Option<&str>) -> ApiKeyStore {
+        ApiKeyStore::with_backends(
             "zai",
             "ZAI_API_KEY",
             Arc::new(MemorySecrets::default()),
@@ -268,7 +279,7 @@ mod tests {
                 key.map(|value| HashMap::from([("ZAI_API_KEY".into(), value.into())]))
                     .unwrap_or_default(),
             )),
-        ))
+        )
     }
 
     fn provider(
@@ -431,6 +442,46 @@ mod tests {
         assert_eq!(
             provider.api_key_status().unwrap().unwrap(),
             ApiKeyStatus::FromEnvironment
+        );
+    }
+
+    struct ReadErrorSecrets;
+
+    impl SecretBackend for ReadErrorSecrets {
+        fn read(&self, _account: &str) -> Result<Option<SecretBytes>, String> {
+            Err("backend diagnostic contains secret-value".into())
+        }
+
+        fn write(&self, _account: &str, _value: &[u8]) -> Result<(), String> {
+            Err("backend diagnostic contains secret-value".into())
+        }
+
+        fn delete(&self, _account: &str) -> Result<(), String> {
+            Err("backend diagnostic contains secret-value".into())
+        }
+    }
+
+    #[test]
+    fn vault_read_failures_do_not_leak_backend_diagnostics() {
+        let provider = ZaiProvider::with_dependencies(
+            ApiKeyStore::with_backends(
+                "zai",
+                "ZAI_API_KEY",
+                Arc::new(ReadErrorSecrets),
+                Arc::new(Environment(HashMap::new())),
+            ),
+            ZaiClient::for_test(
+                "http://127.0.0.1:1",
+                "http://127.0.0.1:1",
+                Duration::from_millis(100),
+            ),
+        );
+
+        let error = provider.api_key_status().unwrap().unwrap_err();
+        assert_eq!(error.kind(), ProviderErrorKind::CredentialStorage);
+        assert_eq!(
+            error.to_string(),
+            "The Z.ai API key could not be read or updated."
         );
     }
 

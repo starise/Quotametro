@@ -1,4 +1,3 @@
-mod auth;
 mod client;
 mod mapper;
 
@@ -14,12 +13,14 @@ use crate::models::{
 };
 
 use self::{
-    auth::KimiAuthStore,
     client::{EndpointResponse, KimiClient},
     mapper::map_usage,
 };
 
-use super::{ProviderError, UsageProvider};
+use super::{api_key::ApiKeyStore, ProviderError, UsageProvider};
+
+const ENVIRONMENT_NAMES: &[&str] = &["KIMI_API_KEY"];
+const CONFIG_PATHS: &[&str] = &["~/.config/quotametro/kimi.json"];
 
 pub(crate) fn definition() -> ProviderDefinition {
     ProviderDefinition {
@@ -101,20 +102,20 @@ impl From<KimiError> for ProviderError {
 }
 
 pub struct KimiProvider {
-    auth: KimiAuthStore,
+    auth: ApiKeyStore,
     client: Arc<KimiClient>,
 }
 
 impl KimiProvider {
     pub fn new() -> Result<Self, ProviderError> {
         Ok(Self {
-            auth: KimiAuthStore::new(),
+            auth: ApiKeyStore::new_with_sources("kimi", ENVIRONMENT_NAMES, CONFIG_PATHS),
             client: Arc::new(KimiClient::new().map_err(ProviderError::from)?),
         })
     }
 
     #[cfg(test)]
-    fn with_dependencies(auth: KimiAuthStore, client: KimiClient) -> Self {
+    fn with_dependencies(auth: ApiKeyStore, client: KimiClient) -> Self {
         Self {
             auth,
             client: Arc::new(client),
@@ -144,20 +145,24 @@ impl UsageProvider for KimiProvider {
     }
 
     fn has_local_credentials(&self) -> bool {
-        self.auth.has_local_credentials()
+        self.auth.load().is_ok_and(|key| key.is_some())
     }
 
     fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
         let api_key = self
             .auth
             .load()
-            .map_err(ProviderError::from)?
+            .map_err(|_| ProviderError::from(KimiError::CredentialStorage))?
             .ok_or_else(|| ProviderError::from(KimiError::MissingKey))?;
         self.refresh_snapshot(api_key.as_str())
     }
 
     fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        Some(self.auth.status().map_err(ProviderError::from))
+        Some(
+            self.auth
+                .status()
+                .map_err(|_| ProviderError::from(KimiError::CredentialStorage)),
+        )
     }
 
     fn supports_api_key_configuration(&self) -> bool {
@@ -165,11 +170,17 @@ impl UsageProvider for KimiProvider {
     }
 
     fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
-        self.auth.save(value).map_err(ProviderError::from)
+        self.auth.save(value).map_err(|_| {
+            crate::app_warn!("auth:kimi", "system credential store write failed");
+            ProviderError::from(KimiError::CredentialStorage)
+        })
     }
 
     fn delete_api_key(&self) -> Result<(), ProviderError> {
-        self.auth.delete().map_err(ProviderError::from)
+        self.auth.delete().map_err(|_| {
+            crate::app_warn!("auth:kimi", "system credential store delete failed");
+            ProviderError::from(KimiError::CredentialStorage)
+        })
     }
 }
 
@@ -204,7 +215,7 @@ mod tests {
         providers::{api_key::*, test_http, UsageProvider},
     };
 
-    use super::{auth::KimiAuthStore, client::KimiClient, definition, KimiProvider};
+    use super::{client::KimiClient, definition, KimiProvider};
 
     #[derive(Default)]
     struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
@@ -239,8 +250,8 @@ mod tests {
         }
     }
 
-    fn auth(key: Option<&str>) -> KimiAuthStore {
-        KimiAuthStore::with_store(ApiKeyStore::with_backends(
+    fn auth(key: Option<&str>) -> ApiKeyStore {
+        ApiKeyStore::with_backends(
             "kimi",
             "KIMI_API_KEY",
             Arc::new(MemorySecrets::default()),
@@ -248,7 +259,7 @@ mod tests {
                 key.map(|value| HashMap::from([("KIMI_API_KEY".into(), value.into())]))
                     .unwrap_or_default(),
             )),
-        ))
+        )
     }
 
     const QUOTA_BODY: &str = r#"{"user":{"membership":{"level":"LEVEL_BASIC"}},
