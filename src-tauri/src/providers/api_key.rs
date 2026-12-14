@@ -516,4 +516,105 @@ mod tests {
             Some("plain-text-key")
         );
     }
+
+    const ZAI_ENVIRONMENT_NAMES: &[&str] = &["ZAI_API_KEY", "GLM_API_KEY"];
+    const ZAI_CONFIG_PATHS: &[&str] = &["~/.config/quotametro/zai.json", "~/.config/zai/key.json"];
+
+    fn zai_store(
+        secrets: Arc<MemorySecrets>,
+        environment: &[(&str, &str)],
+        configs: &[(&str, &[u8])],
+    ) -> ApiKeyStore {
+        ApiKeyStore::with_source_backends(
+            "zai",
+            ZAI_ENVIRONMENT_NAMES,
+            ZAI_CONFIG_PATHS,
+            secrets,
+            Arc::new(MemoryEnvironment(
+                environment
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect(),
+            )),
+            Arc::new(MemoryConfigFiles(
+                configs
+                    .iter()
+                    .map(|(path, value)| ((*path).to_owned(), value.to_vec()))
+                    .collect(),
+            )),
+        )
+    }
+
+    #[test]
+    fn vault_overrides_config_then_environment_names_follow_declared_order() {
+        let auth = zai_store(
+            Arc::new(MemorySecrets::default()),
+            &[
+                (ZAI_ENVIRONMENT_NAMES[0], "primary-env"),
+                (ZAI_ENVIRONMENT_NAMES[1], "legacy-env"),
+            ],
+            &[
+                (ZAI_CONFIG_PATHS[0], br#"{"api_key":"primary-config"}"#),
+                (ZAI_CONFIG_PATHS[1], b"alternate-config"),
+            ],
+        );
+
+        assert_eq!(auth.load().unwrap().unwrap().as_str(), "primary-config");
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::FromConfig);
+
+        auth.save(" vault-key ").unwrap();
+        assert_eq!(auth.load().unwrap().unwrap().as_str(), "vault-key");
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::OverrideActive);
+
+        auth.delete().unwrap();
+        assert_eq!(auth.load().unwrap().unwrap().as_str(), "primary-config");
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::FromConfig);
+
+        let primary_env = zai_store(
+            Arc::new(MemorySecrets::default()),
+            &[
+                (ZAI_ENVIRONMENT_NAMES[0], "primary-env"),
+                (ZAI_ENVIRONMENT_NAMES[1], "legacy-env"),
+            ],
+            &[],
+        );
+        assert_eq!(primary_env.load().unwrap().unwrap().as_str(), "primary-env");
+
+        let legacy_env = zai_store(
+            Arc::new(MemorySecrets::default()),
+            &[(ZAI_ENVIRONMENT_NAMES[1], " legacy-env ")],
+            &[],
+        );
+        assert_eq!(legacy_env.load().unwrap().unwrap().as_str(), "legacy-env");
+    }
+
+    #[test]
+    fn alternate_and_plain_text_configs_are_supported_before_environment() {
+        let auth = zai_store(
+            Arc::new(MemorySecrets::default()),
+            &[(ZAI_ENVIRONMENT_NAMES[0], "environment")],
+            &[
+                (ZAI_CONFIG_PATHS[0], br#"{"apiKey":42}"#),
+                (ZAI_CONFIG_PATHS[1], b" alternate-config\n"),
+            ],
+        );
+
+        assert_eq!(auth.load().unwrap().unwrap().as_str(), "alternate-config");
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::FromConfig);
+    }
+
+    #[test]
+    fn vault_only_and_empty_states_are_reported_and_clear_cleanly() {
+        let auth = zai_store(Arc::new(MemorySecrets::default()), &[], &[]);
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::NotSet);
+        assert!(auth.load().unwrap().is_none());
+        assert!(auth.save("   ").is_err());
+
+        auth.save("saved-key").unwrap();
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::Saved);
+        assert!(auth.load().unwrap().is_some());
+
+        auth.delete().unwrap();
+        assert_eq!(auth.status().unwrap(), ApiKeyStatus::NotSet);
+    }
 }

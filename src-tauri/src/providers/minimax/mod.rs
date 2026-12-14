@@ -1,4 +1,3 @@
-mod auth;
 mod client;
 mod mapper;
 
@@ -14,12 +13,14 @@ use crate::models::{
 };
 
 use self::{
-    auth::MiniMaxAuthStore,
     client::{EndpointResponse, MiniMaxClient},
     mapper::map_usage,
 };
 
-use super::{ProviderError, UsageProvider};
+use super::{api_key::ApiKeyStore, ProviderError, UsageProvider};
+
+const ENVIRONMENT_NAMES: &[&str] = &["MINIMAX_API_KEY"];
+const CONFIG_PATHS: &[&str] = &["~/.config/quotametro/minimax.json"];
 
 pub(crate) fn definition() -> ProviderDefinition {
     ProviderDefinition {
@@ -95,20 +96,20 @@ impl From<MiniMaxError> for ProviderError {
 }
 
 pub struct MiniMaxProvider {
-    auth: MiniMaxAuthStore,
+    auth: ApiKeyStore,
     client: Arc<MiniMaxClient>,
 }
 
 impl MiniMaxProvider {
     pub fn new() -> Result<Self, ProviderError> {
         Ok(Self {
-            auth: MiniMaxAuthStore::new(),
+            auth: ApiKeyStore::new_with_sources("minimax", ENVIRONMENT_NAMES, CONFIG_PATHS),
             client: Arc::new(MiniMaxClient::new().map_err(ProviderError::from)?),
         })
     }
 
     #[cfg(test)]
-    fn with_dependencies(auth: MiniMaxAuthStore, client: MiniMaxClient) -> Self {
+    fn with_dependencies(auth: ApiKeyStore, client: MiniMaxClient) -> Self {
         Self {
             auth,
             client: Arc::new(client),
@@ -138,20 +139,24 @@ impl UsageProvider for MiniMaxProvider {
     }
 
     fn has_local_credentials(&self) -> bool {
-        self.auth.has_local_credentials()
+        self.auth.load().is_ok_and(|key| key.is_some())
     }
 
     fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
         let api_key = self
             .auth
             .load()
-            .map_err(ProviderError::from)?
+            .map_err(|_| ProviderError::from(MiniMaxError::CredentialStorage))?
             .ok_or_else(|| ProviderError::from(MiniMaxError::MissingKey))?;
         self.refresh_snapshot(api_key.as_str())
     }
 
     fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        Some(self.auth.status().map_err(ProviderError::from))
+        Some(
+            self.auth
+                .status()
+                .map_err(|_| ProviderError::from(MiniMaxError::CredentialStorage)),
+        )
     }
 
     fn supports_api_key_configuration(&self) -> bool {
@@ -159,11 +164,17 @@ impl UsageProvider for MiniMaxProvider {
     }
 
     fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
-        self.auth.save(value).map_err(ProviderError::from)
+        self.auth.save(value).map_err(|_| {
+            crate::app_warn!("auth:minimax", "system credential store write failed");
+            ProviderError::from(MiniMaxError::CredentialStorage)
+        })
     }
 
     fn delete_api_key(&self) -> Result<(), ProviderError> {
-        self.auth.delete().map_err(ProviderError::from)
+        self.auth.delete().map_err(|_| {
+            crate::app_warn!("auth:minimax", "system credential store delete failed");
+            ProviderError::from(MiniMaxError::CredentialStorage)
+        })
     }
 }
 
@@ -196,7 +207,7 @@ mod tests {
         providers::{api_key::*, test_http, UsageProvider},
     };
 
-    use super::{auth::MiniMaxAuthStore, client::MiniMaxClient, definition, MiniMaxProvider};
+    use super::{client::MiniMaxClient, definition, MiniMaxProvider};
 
     #[derive(Default)]
     struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
@@ -231,8 +242,8 @@ mod tests {
         }
     }
 
-    fn auth(key: Option<&str>) -> MiniMaxAuthStore {
-        MiniMaxAuthStore::with_store(ApiKeyStore::with_backends(
+    fn auth(key: Option<&str>) -> ApiKeyStore {
+        ApiKeyStore::with_backends(
             "minimax",
             "MINIMAX_API_KEY",
             Arc::new(MemorySecrets::default()),
@@ -240,7 +251,7 @@ mod tests {
                 key.map(|value| HashMap::from([("MINIMAX_API_KEY".into(), value.into())]))
                     .unwrap_or_default(),
             )),
-        ))
+        )
     }
 
     const REMAINS_BODY: &str = r#"{"model_remains":[{
