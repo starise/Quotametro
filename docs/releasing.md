@@ -22,20 +22,20 @@ not notarized. Installation and startup smoke tests still run.
 Release tags have the form `vMAJOR.MINOR.PATCH` with no leading zeros and no suffix, for example
 `v0.2.0`. Any other `v*` tag fails validation.
 
-1. **Bump the version.** Set the same version in `package.json`, `src-tauri/tauri.conf.json` and
-   the `[package]` section of `src-tauri/Cargo.toml`, then refresh `src-tauri/Cargo.lock` (for
-   example with `cargo check --manifest-path src-tauri/Cargo.toml`), because the Rust checks run
-   with `--locked`. `pnpm check:repo` fails when the three versions differ.
-2. **Merge to `main`** through a pull request, with `pnpm check` passing.
-3. **Tag the merged commit on `main` and push the tag:**
+1. **Open the release pull request** from a clean working tree:
 
    ```sh
-   git tag v0.2.0
-   git push origin v0.2.0
+   pnpm release patch   # or minor, major
    ```
 
-   The push starts the **Release** workflow. You can also start it manually from `main` with the
-   existing tag as input.
+   It updates `main`, creates `chore/release-vX.Y.Z`, sets the version in `package.json`,
+   `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `src-tauri/Cargo.lock`, commits,
+   pushes and opens the pull request with the GitHub CLI.
+2. **Merge the pull request** once CI passes. The **Release tag** workflow then tags the merged
+   commit and starts the **Release** workflow.
+
+You can also tag a commit on `main` by hand and push the tag, or start **Release** manually from
+`main` with an existing tag as input.
 
 The workflow then:
 

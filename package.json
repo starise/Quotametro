@@ -19,6 +19,7 @@
     "check:repo": "node scripts/check/versions.js && node scripts/check/brand-identity.js && node scripts/check/command-contract.js && node scripts/check/model-contract.js && node scripts/check/provider-registry-contract.js && node scripts/check/single-instance-contract.js && node scripts/check/release-policy.js && node scripts/check/icons.js",
     "check:web": "pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "check:rust": "cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check && cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings && cargo test --locked --manifest-path src-tauri/Cargo.toml --all-targets",
+    "release": "node scripts/release.js",
     "icons": "node scripts/build-icons.js && node scripts/build-app-icons.js",
     "demo:gif": "node scripts/demo/record.js",
     "tray:preview": "cargo test --manifest-path src-tauri/Cargo.toml --lib tray_icon::tests::write_tray_previews -- --ignored --exact --nocapture",
