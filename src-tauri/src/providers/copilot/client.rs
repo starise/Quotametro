@@ -158,69 +158,32 @@ fn response_body(response: reqwest::blocking::Response) -> Result<CopilotRespons
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        io::{Read, Write},
-        net::TcpListener,
-        sync::mpsc,
-        thread,
-        time::Duration,
-    };
+    use std::time::Duration;
 
     use super::CopilotClient;
     use crate::providers::{copilot::CopilotError, test_http};
 
-    fn capture_once(body: &str) -> (String, mpsc::Receiver<String>, thread::JoinHandle<()>) {
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        let body = body.to_owned();
-        let (sender, receiver) = mpsc::channel();
-        let handle = thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            stream
-                .set_read_timeout(Some(Duration::from_secs(1)))
-                .unwrap();
-            let mut request = Vec::new();
-            loop {
-                let mut chunk = [0_u8; 1024];
-                let count = stream.read(&mut chunk).unwrap_or(0);
-                if count == 0 {
-                    break;
-                }
-                request.extend_from_slice(&chunk[..count]);
-                if request.windows(4).any(|window| window == b"\r\n\r\n") {
-                    break;
-                }
-            }
-            let _ = sender.send(String::from_utf8_lossy(&request).into_owned());
-            let response = format!(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            let _ = stream.write_all(response.as_bytes());
-        });
-        (format!("http://{address}"), receiver, handle)
-    }
-
     #[test]
     fn usage_request_matches_the_copilot_client_contract_without_logging_secrets() {
-        let (url, request, handle) = capture_once("{}");
+        let server = test_http::serve(1, |_| test_http::Response::new(200, "{}"));
+        let url = server.url.clone();
         let base = format!("{url}/");
         let client = CopilotClient::for_test(&url, &url, &base, Duration::from_secs(1));
 
         client.fetch_usage("secret-token").unwrap();
 
-        let request = request.recv_timeout(Duration::from_secs(1)).unwrap();
+        let request = server.finish().remove(0);
         let lower = request.to_ascii_lowercase();
         assert!(lower.contains("authorization: token secret-token"));
         assert!(lower.contains("editor-version: vscode/1.96.2"));
         assert!(lower.contains("editor-plugin-version: copilot-chat/0.26.7"));
         assert!(lower.contains("x-github-api-version: 2025-04-01"));
-        handle.join().unwrap();
     }
 
     #[test]
     fn organization_slug_is_encoded_as_one_url_path_segment() {
-        let (url, request, handle) = capture_once("{}");
+        let server = test_http::serve(1, |_| test_http::Response::new(200, "{}"));
+        let url = server.url.clone();
         let base = format!("{url}/");
         let client = CopilotClient::for_test(&url, &url, &base, Duration::from_secs(1));
 
@@ -228,11 +191,10 @@ mod tests {
             .fetch_org_usage("team/name", "secret-token", Duration::from_secs(1))
             .unwrap();
 
-        let request = request.recv_timeout(Duration::from_secs(1)).unwrap();
+        let request = server.finish().remove(0);
         assert!(
             request.starts_with("GET /orgs/team%2Fname/settings/billing/usage/summary HTTP/1.1")
         );
-        handle.join().unwrap();
     }
 
     #[test]
