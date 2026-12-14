@@ -361,12 +361,7 @@ impl SettingsService {
             );
         }
         let enabled_before = enabled_provider_set(&current);
-        let detected = current
-            .providers
-            .iter()
-            .filter(|provider| provider.detected)
-            .map(|provider| provider.id.clone())
-            .collect::<HashSet<_>>();
+        let detected = detected_provider_set(&current);
         let persisted_accounts = persisted_account_provider_ids(&self.storage)
             .map_err(|_| "Quotametro account settings could not be loaded.".to_owned())?;
         normalize_with_persisted_accounts(&self.registry, settings, &detected, &persisted_accounts);
