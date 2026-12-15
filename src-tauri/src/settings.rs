@@ -720,6 +720,8 @@ fn normalize_with_persisted_accounts(
         .take()
         .map(|shortcut| shortcut.trim().to_owned())
         .filter(|shortcut| !shortcut.is_empty());
+    // The OS autostart entry owns this; a stored copy drifts when installers or Windows change it.
+    settings.launch_at_login = false;
     settings.provider_names.retain(|provider_id, name| {
         if !registry.supports_account_names(provider_id)
             && !persisted_accounts.contains(provider_id)
@@ -1457,6 +1459,21 @@ mod tests {
     }
 
     #[test]
+    fn launch_at_login_is_never_stored() {
+        let directory = tempdir().unwrap();
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let service =
+            SettingsService::new_for_test(storage.clone(), catalog(), &HashSet::new()).unwrap();
+        let mut settings = service.get();
+        settings.launch_at_login = true;
+
+        assert!(!service.update(settings).unwrap().launch_at_login);
+        drop(service);
+        let reloaded = SettingsService::new_for_test(storage, catalog(), &HashSet::new()).unwrap();
+        assert!(!reloaded.get().launch_at_login);
+    }
+
+    #[test]
     fn settings_revision_tracks_each_persisted_mutation_path() {
         let directory = tempdir().unwrap();
         let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
@@ -2158,7 +2175,6 @@ mod tests {
         customized.theme = ThemePreference::Dark;
         customized.density = crate::models::DensityPreference::Compact;
         customized.reduce_animations = true;
-        customized.launch_at_login = true;
         customized.global_shortcut = Some("Ctrl+Shift+Q".into());
         customized.notifications.almost_out = true;
         customized
@@ -2182,7 +2198,6 @@ mod tests {
         assert_eq!(reset.theme, expected.theme);
         assert_eq!(reset.density, expected.density);
         assert_eq!(reset.reduce_animations, expected.reduce_animations);
-        assert_eq!(reset.launch_at_login, expected.launch_at_login);
         assert_eq!(reset.global_shortcut, expected.global_shortcut);
         assert_eq!(reset.notifications, expected.notifications);
         assert_eq!(storage.load_snapshot("codex").unwrap(), Some(snapshot));
