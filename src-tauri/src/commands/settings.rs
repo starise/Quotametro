@@ -77,7 +77,9 @@ async fn save_app_settings_inner(
     let command_guard = settings_service.lock_command_mutation().await;
     let previous = settings_service.get();
     let next_shortcut = settings.global_shortcut.clone();
-    let autostart_changed = previous.launch_at_login != settings.launch_at_login;
+    // The OS entry can disappear behind our back (e.g. an installer), so diff against it, not the stored flag.
+    let previous_autostart = autostart_is_enabled(&app).unwrap_or(previous.launch_at_login);
+    let autostart_changed = previous_autostart != settings.launch_at_login;
     let window_mode_changed = previous.window_mode != settings.window_mode;
     apply_shortcut_change(
         &app,
@@ -97,7 +99,7 @@ async fn save_app_settings_inner(
     if window_mode_changed {
         let Some(window) = app.get_webview_window(crate::window::MAIN_WINDOW) else {
             if autostart_changed {
-                let _ = set_autostart(&app, previous.launch_at_login);
+                let _ = set_autostart(&app, previous_autostart);
             }
             let _ = apply_shortcut_change(
                 &app,
@@ -108,7 +110,7 @@ async fn save_app_settings_inner(
         };
         if let Err(error) = crate::window::apply_window_mode(&window, settings.window_mode, true) {
             if autostart_changed {
-                let _ = set_autostart(&app, previous.launch_at_login);
+                let _ = set_autostart(&app, previous_autostart);
             }
             let _ = apply_shortcut_change(
                 &app,
@@ -135,7 +137,7 @@ async fn save_app_settings_inner(
         Err(error) => {
             crate::app_error!("config", "settings could not be persisted");
             if autostart_changed {
-                let _ = set_autostart(&app, previous.launch_at_login);
+                let _ = set_autostart(&app, previous_autostart);
             }
             let _ = apply_shortcut_change(
                 &app,
