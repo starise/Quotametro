@@ -135,11 +135,21 @@ export function createUpdaterMetadata(
 
   return {
     version,
-    // The release body is written for GitHub readers, so the app gets no notes.
-    notes: '',
+    notes: userFacingNotes(release.body),
     pub_date: release.created_at ?? new Date().toISOString(),
     platforms,
   };
+}
+
+// GitHub lists merged pull requests as "* <title> by @<author> in <url>". The app shows only the
+// user-facing ones, so the download guide and internal changes stay on GitHub.
+export function userFacingNotes(body) {
+  return (body ?? '')
+    .split(/\r?\n/)
+    .map((line) => /^\* (?:feat|fix|perf)(?:\([^)]*\))?!?: (.+?) by @\S+ in \S+$/.exec(line)?.[1])
+    .filter(Boolean)
+    .map((title) => `- ${title[0].toUpperCase()}${title.slice(1)}`)
+    .join('\n');
 }
 
 export function createMacosUpdaterMetadata(metadata) {

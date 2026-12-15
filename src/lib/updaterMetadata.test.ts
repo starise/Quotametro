@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   createMacosUpdaterMetadata,
   createUpdaterMetadata,
+  userFacingNotes,
 } from '../../.github/scripts/create-updater-json.mjs';
 
 describe('release updater metadata', () => {
@@ -44,7 +45,6 @@ describe('release updater metadata', () => {
     expect(update.platforms['windows-aarch64'].url).toContain('_arm64-setup.exe');
     expect(update.platforms['linux-aarch64'].url).toContain('_arm64.AppImage');
     expect(update.platforms['darwin-aarch64'].url).toContain('_universal.app.tar.gz');
-    expect(update.notes).toBe('');
     expect(Object.keys(update.platforms)).toHaveLength(16);
     expect(Object.keys(update.platforms)).toEqual(
       expect.arrayContaining([
@@ -56,6 +56,27 @@ describe('release updater metadata', () => {
         'darwin-aarch64',
       ]),
     );
+  });
+
+  it('keeps only user-facing pull requests in the update notes', () => {
+    const body = [
+      '**Which file do I need?**',
+      '',
+      "## What's Changed",
+      '* feat(tray): draw the gauge by @starise in https://github.com/starise/Quotametro/pull/27',
+      '* refactor: remove leftovers by @starise in https://github.com/starise/Quotametro/pull/66',
+      '* fix!: read empty credentials by @starise in https://github.com/starise/Quotametro/pull/47',
+      '* chore(deps): bump tokio by @dependabot[bot] in https://github.com/starise/Quotametro/pull/7',
+      '* perf: cache prices by @starise in https://github.com/starise/Quotametro/pull/80',
+      '',
+      '**Full Changelog**: https://github.com/starise/Quotametro/compare/v0.1.0...v0.1.1',
+    ].join('\r\n');
+
+    expect(userFacingNotes(body)).toBe(
+      '- Draw the gauge\n- Read empty credentials\n- Cache prices',
+    );
+    expect(userFacingNotes('* test: drop tests by @starise in https://x/pull/1')).toBe('');
+    expect(userFacingNotes(undefined)).toBe('');
   });
 
   it('rejects a release whose ARM64 artifact is missing', () => {
