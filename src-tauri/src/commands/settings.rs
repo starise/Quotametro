@@ -108,7 +108,7 @@ async fn save_app_settings_inner(
             );
             return Err("Quotametro window is unavailable.".to_owned());
         };
-        if let Err(error) = crate::window::apply_window_mode(&window, settings.window_mode, true) {
+        if let Err(error) = crate::window::apply_window_mode(&window, settings.window_mode, false) {
             if autostart_changed {
                 let _ = set_autostart(&app, previous_autostart);
             }
