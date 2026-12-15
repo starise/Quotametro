@@ -44,6 +44,7 @@ describe('release updater metadata', () => {
     expect(update.platforms['windows-aarch64'].url).toContain('_arm64-setup.exe');
     expect(update.platforms['linux-aarch64'].url).toContain('_arm64.AppImage');
     expect(update.platforms['darwin-aarch64'].url).toContain('_universal.app.tar.gz');
+    expect(update.notes).toBe('');
     expect(Object.keys(update.platforms)).toHaveLength(16);
     expect(Object.keys(update.platforms)).toEqual(
       expect.arrayContaining([

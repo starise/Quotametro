@@ -135,7 +135,8 @@ export function createUpdaterMetadata(
 
   return {
     version,
-    notes: release.body ?? '',
+    // The release body is written for GitHub readers, so the app gets no notes.
+    notes: '',
     pub_date: release.created_at ?? new Date().toISOString(),
     platforms,
   };
