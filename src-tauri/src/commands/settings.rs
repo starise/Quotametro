@@ -77,8 +77,8 @@ async fn save_app_settings_inner(
     let command_guard = settings_service.lock_command_mutation().await;
     let previous = settings_service.get();
     let next_shortcut = settings.global_shortcut.clone();
-    // The OS entry can disappear behind our back (e.g. an installer), so diff against it, not the stored flag.
-    let previous_autostart = autostart_is_enabled(&app).unwrap_or(previous.launch_at_login);
+    // Launch at login is never stored: the OS entry is the only state. If it can't be read, the view showed `false`.
+    let previous_autostart = autostart_is_enabled(&app).unwrap_or(false);
     let autostart_changed = previous_autostart != settings.launch_at_login;
     let window_mode_changed = previous.window_mode != settings.window_mode;
     apply_shortcut_change(
