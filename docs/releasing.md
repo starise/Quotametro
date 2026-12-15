@@ -62,7 +62,8 @@ The workflow then:
    release as latest and confirms the public downloads respond.
 
 Publication is automatic. The release text on GitHub is the changelog: write the highlights in
-the draft while the builds run, or on the published release.
+the draft while the builds run, or on the published release. The app shows only the `feat`, `fix`, and
+`perf` pull requests from the generated list, taken when the release is published.
 
 ### macOS packages
 

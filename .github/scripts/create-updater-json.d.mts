@@ -25,3 +25,5 @@ export function createUpdaterMetadata(
 ): UpdaterMetadata;
 
 export function createMacosUpdaterMetadata(metadata: UpdaterMetadata): UpdaterMetadata;
+
+export function userFacingNotes(body?: string): string;
