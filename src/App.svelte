@@ -83,6 +83,10 @@
   let shareTimer: ReturnType<typeof setTimeout> | undefined;
   const providerStates = $derived(Object.values(viewState.providers));
   const anyRefreshing = $derived(providerStates.some((state) => state.refreshing));
+  let hasRefreshed = $state(false);
+  $effect(() => {
+    if (anyRefreshing) hasRefreshed = true;
+  });
   const lastFullRefresh = $derived(viewState.lastFullRefreshAt ?? undefined);
   const platform = desktopPlatform();
   const shortcuts = shortcutLabels(platform);
@@ -893,8 +897,36 @@
           disabled={anyRefreshing}
           aria-label="Refresh all provider usage"
         >
-          <span>Quotametro {appVersion}</span
-          ><small>{anyRefreshing ? 'Updating…' : nextUpdateLabel(lastFullRefresh, now)}</small>
+          <!-- Paths mirror assets/brand/quotametro-mark-teal-compact.svg; inline so the gauge ticks can animate -->
+          <svg
+            class="identity-logo"
+            class:identity-logo--refreshing={anyRefreshing}
+            class:identity-logo--settled={hasRefreshed && !anyRefreshing}
+            viewBox="0 0 240 240"
+            aria-hidden="true"
+          >
+            <path
+              d="M172.2475 215.1195 C127.929 240.8606 71.7059 232.5841 36.6853 195.1635 C1.6648 157.743 -2.8722 101.0953 25.7459 58.5778 C54.364 16.0603 108.553 -1.0594 156.4036 17.2997 L138.4659 57.5884 C110.5669 47.9927 79.6881 58.0786 62.8322 82.2926 C45.9763 106.5065 47.2381 138.9662 65.9228 161.7986 C84.6075 184.631 116.176 192.2894 143.246 180.557 L119.2 151.9 L169.4582 151.9 L234.9919 230 L184.7337 230 Z"
+            />
+            <path
+              class="identity-tick"
+              d="M166.9551 21.9975 C180.102 28.6989 191.7662 37.977 201.2533 49.2795 L166.0323 75.8204 C161.1478 70.3994 155.3982 65.826 149.0174 62.2862 Z"
+            />
+            <path
+              class="identity-tick"
+              d="M208.2042 58.5038 C216.4539 70.7387 222.1575 84.5085 224.9755 98.9933 L181.3033 105.131 C179.6594 98.0217 176.8479 91.2342 172.9833 85.0447 Z"
+            />
+            <path
+              class="identity-tick"
+              d="M226.583 110.4309 C228.7465 135.2071 222.4501 159.9852 208.7209 180.7229 L178.2978 144.466 C181.8328 135.6093 183.4065 126.0918 182.9107 116.5686 Z"
+            />
+          </svg>
+          <span class="identity-text"
+            ><span>Quotametro {appVersion}</span
+            ><small
+              >{anyRefreshing ? 'Updating…' : nextUpdateLabel(lastFullRefresh, now)}</small
+            ></span
+          >
         </button>
         {#if screen === 'dashboard'}
           <div class="footer-actions">
@@ -1222,10 +1254,77 @@
 
     .identity {
       display: flex;
-      flex-direction: column;
+      align-items: center;
+      gap: 8px;
       color: var(--secondary);
       font-size: 10px;
       line-height: 14px;
+    }
+
+    .identity-logo {
+      width: 22px;
+      height: 22px;
+      flex: none;
+      fill: #00968f;
+    }
+
+    /* The three ticks light up bottom to top like a needle sweeping the gauge */
+    @media (prefers-reduced-motion: no-preference) {
+      .identity-logo--refreshing .identity-tick {
+        animation: identity-sweep 1.2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+
+      .identity-logo--settled .identity-tick {
+        animation: identity-settle 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+      }
+
+      .identity-logo--refreshing .identity-tick:nth-of-type(3) {
+        animation-delay: 0.15s;
+      }
+
+      .identity-logo--refreshing .identity-tick:nth-of-type(4) {
+        animation-delay: 0.3s;
+      }
+
+      .identity-logo--settled .identity-tick:nth-of-type(3) {
+        animation-delay: 0.06s;
+      }
+
+      .identity-logo--settled .identity-tick:nth-of-type(4) {
+        animation-delay: 0.12s;
+      }
+    }
+
+    @keyframes identity-sweep {
+      0%,
+      100% {
+        opacity: 0.22;
+      }
+      25% {
+        opacity: 1;
+        filter: drop-shadow(0 0 6px #00c2b8);
+      }
+      60% {
+        opacity: 1;
+      }
+    }
+
+    @keyframes identity-settle {
+      0% {
+        opacity: 0.22;
+      }
+      50% {
+        opacity: 1;
+        filter: drop-shadow(0 0 6px #00c2b8);
+      }
+      100% {
+        opacity: 1;
+      }
+    }
+
+    .identity-text {
+      display: flex;
+      flex-direction: column;
     }
 
     .identity small {
