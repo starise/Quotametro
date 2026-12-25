@@ -441,7 +441,6 @@ impl Storage {
 mod tests {
     use std::{collections::HashSet, path::PathBuf};
 
-    use chrono::Utc;
     use tempfile::tempdir;
 
     use super::{ProviderAccountUpdate, Storage};
@@ -450,18 +449,14 @@ mod tests {
         UsageHistory, UsagePeriod,
     };
     use crate::providers::CacheIdentity;
+    use crate::test_support::empty_snapshot;
 
     #[test]
     fn snapshot_round_trip_contains_no_credentials() {
         let directory = tempdir().unwrap();
         let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
         let snapshot = ProviderSnapshot {
-            provider_id: "codex".into(),
             plan: Some("Plus".into()),
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
             usage: UsageHistory {
                 today: Some(UsagePeriod {
                     tokens: 42,
@@ -487,8 +482,7 @@ mod tests {
                 }],
                 ..UsageHistory::default()
             },
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("codex")
         };
 
         storage.save_snapshot(&snapshot).unwrap();
@@ -505,15 +499,8 @@ mod tests {
         let directory = tempdir().unwrap();
         let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
         let snapshot = ProviderSnapshot {
-            provider_id: "claude".into(),
             plan: Some("Max".into()),
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("claude")
         };
 
         storage

@@ -865,10 +865,11 @@ mod tests {
     use tempfile::tempdir;
 
     use crate::{
-        models::{ProviderNoticeTone, ProviderSnapshot, UsageHistory},
+        models::ProviderNoticeTone,
         pricing::PricingStore,
         providers::test_http::{self, Response},
         storage::Storage,
+        test_support::empty_snapshot,
     };
 
     use super::{
@@ -1002,17 +1003,7 @@ mod tests {
             PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
         );
         let provider = ClaudeProvider::new(storage, pricing).unwrap();
-        let snapshot = ProviderSnapshot {
-            provider_id: "claude".into(),
-            plan: None,
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
-        };
+        let snapshot = empty_snapshot("claude");
 
         provider.activate_live_usage_cache([1; 32]);
         *provider.last_good.lock().unwrap() = Some(snapshot);

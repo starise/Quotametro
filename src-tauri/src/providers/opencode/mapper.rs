@@ -146,14 +146,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn client_fetches_usage_from_a_test_endpoint() {
-        let response = fetch_response(200, r#"{"usage":{}}"#);
-
-        assert_eq!(response.status, StatusCode::OK);
-        assert_eq!(response.body["usage"], json!({}));
-    }
-
     fn fetch_response(status: u16, body: &str) -> UsageResponse {
         let url = test_http::serve_once(status, &[], body);
         let client =

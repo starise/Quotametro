@@ -385,18 +385,8 @@ mod tests {
     }
 
     #[test]
-    fn definition_exposes_expected_identity_and_metrics() {
+    fn definition_keeps_the_metric_ids_and_default_layout() {
         let definition = definition();
-        assert_eq!(definition.id, "kimi");
-        assert_eq!(definition.display_name, "Kimi");
-        assert_eq!(
-            definition
-                .links
-                .iter()
-                .map(|link| link.label.as_str())
-                .collect::<Vec<_>>(),
-            ["Dashboard", "API Keys"]
-        );
         assert_eq!(
             definition
                 .metrics

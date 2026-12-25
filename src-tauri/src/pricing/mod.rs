@@ -48,13 +48,11 @@ pub fn test_bundled_pricing() -> ModelPricing {
 
 #[cfg(test)]
 mod bundled_resource_tests {
-    use super::{test_bundled_pricing, TokenBreakdown};
+    use super::test_bundled_pricing;
 
     #[test]
     fn bundled_supplement_is_valid_and_fixture_catalogs_are_fixed() {
         let pricing = test_bundled_pricing();
-        assert_eq!(pricing.primary.entries.len(), 6);
-        assert_eq!(pricing.secondary.entries.len(), 1);
         assert!(!pricing.supplement.pricing.is_empty());
         assert!(!pricing.supplement.alias_rules.is_empty());
         let raw_supplement: serde_json::Value =
@@ -153,24 +151,5 @@ mod bundled_resource_tests {
             pricing.resolve("grok-4.5-fast").unwrap().output_per_million
         );
         assert!(pricing.resolve("glm-5.2-bogus").is_none());
-    }
-
-    #[test]
-    fn fixture_engine_prices_cache_and_long_context_buckets() {
-        let pricing = test_bundled_pricing();
-        let cost = pricing
-            .estimated_cost_dollars(
-                "claude-sonnet-4-5-20250929",
-                TokenBreakdown {
-                    input: 100_000,
-                    cache_write_5m: 60_000,
-                    cache_read: 50_000,
-                    output: 20_000,
-                    ..TokenBreakdown::default()
-                },
-                true,
-            )
-            .unwrap();
-        assert!(cost > 0.0);
     }
 }

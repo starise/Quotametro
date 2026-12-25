@@ -346,6 +346,7 @@ mod tests {
     use crate::{
         models::{DailyUsage, ProviderSnapshot, UsageHistory},
         storage::Storage,
+        test_support::empty_snapshot,
     };
 
     fn cached_usage() -> UsageHistory {
@@ -362,15 +363,8 @@ mod tests {
 
     fn codex_snapshot(usage: UsageHistory) -> ProviderSnapshot {
         ProviderSnapshot {
-            provider_id: "codex".into(),
-            plan: None,
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
             usage,
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("codex")
         }
     }
 

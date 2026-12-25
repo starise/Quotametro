@@ -922,15 +922,19 @@ mod tests {
     };
 
     use serde_json::Value;
-    use tempfile::tempdir;
+    use tempfile::{tempdir, TempDir};
 
     use crate::{
-        models::{MetricSection, ProviderDefinition, ProviderSnapshot, ThemePreference},
+        models::{
+            AppSettings, MetricSection, ProviderDefinition, ProviderLayout, ProviderSnapshot,
+            ThemePreference,
+        },
         providers::{
             antigravity, claude, codex, cursor, openrouter, CredentialProbeResults,
-            CredentialProbeStatus, ProviderError, ProviderRegistry, UsageProvider,
+            CredentialProbeStatus, ProviderRegistry,
         },
         storage::Storage,
+        test_support::empty_snapshot,
     };
 
     use super::{
@@ -938,41 +942,40 @@ mod tests {
         MAX_PINS_PER_PROVIDER,
     };
 
-    struct CatalogProvider(ProviderDefinition);
+    fn registry(definitions: Vec<ProviderDefinition>) -> Arc<ProviderRegistry> {
+        Arc::new(ProviderRegistry::from_definitions(definitions).unwrap())
+    }
 
-    impl UsageProvider for CatalogProvider {
-        fn definition(&self) -> ProviderDefinition {
-            self.0.clone()
-        }
+    fn temp_storage() -> (TempDir, Arc<Storage>) {
+        let directory = tempdir().unwrap();
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        (directory, storage)
+    }
 
-        fn supports_account_names(&self) -> bool {
-            matches!(
-                crate::providers::provider_family(&self.0.id),
-                "claude" | "codex"
-            )
-        }
+    fn layout<'a>(settings: &'a AppSettings, id: &str) -> &'a ProviderLayout {
+        settings
+            .providers
+            .iter()
+            .find(|provider| provider.id == id)
+            .unwrap()
+    }
 
-        fn has_local_credentials(&self) -> bool {
-            false
-        }
-
-        fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
-            unreachable!()
-        }
+    fn layout_mut<'a>(settings: &'a mut AppSettings, id: &str) -> &'a mut ProviderLayout {
+        settings
+            .providers
+            .iter_mut()
+            .find(|provider| provider.id == id)
+            .unwrap()
     }
 
     fn catalog() -> Arc<ProviderRegistry> {
-        let providers = [
+        registry(vec![
             claude::definition(),
             codex::definition(),
             cursor::definition(),
             antigravity::definition(),
             openrouter::definition(),
-        ]
-        .into_iter()
-        .map(|definition| Arc::new(CatalogProvider(definition)) as Arc<dyn UsageProvider>)
-        .collect();
-        Arc::new(ProviderRegistry::new(providers).unwrap())
+        ])
     }
 
     fn claude_account_definition() -> ProviderDefinition {
@@ -987,18 +990,14 @@ mod tests {
     }
 
     fn catalog_with_claude_account() -> Arc<ProviderRegistry> {
-        let providers = [
+        registry(vec![
             claude::definition(),
             claude_account_definition(),
             codex::definition(),
             cursor::definition(),
             antigravity::definition(),
             openrouter::definition(),
-        ]
-        .into_iter()
-        .map(|definition| Arc::new(CatalogProvider(definition)) as Arc<dyn UsageProvider>)
-        .collect();
-        Arc::new(ProviderRegistry::new(providers).unwrap())
+        ])
     }
 
     fn enabled_ids(settings: &crate::models::AppSettings) -> Vec<&str> {
@@ -1034,8 +1033,7 @@ mod tests {
 
     #[test]
     fn deferred_first_run_replaces_fallback_with_detected_providers() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let (service, plan) = SettingsService::new_deferred(storage, catalog()).unwrap();
         assert_eq!(enabled_ids(&service.get()), ["claude", "codex", "cursor"]);
 
@@ -1045,21 +1043,12 @@ mod tests {
 
         assert_eq!(enabled_ids(&outcome.settings), ["antigravity"]);
         assert_eq!(outcome.newly_enabled_provider_ids, ["antigravity"]);
-        assert!(
-            outcome
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "antigravity")
-                .unwrap()
-                .detected
-        );
+        assert!(layout(&outcome.settings, "antigravity").detected);
     }
 
     #[test]
     fn deferred_first_run_keeps_fallback_when_nothing_is_detected() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let (service, plan) = SettingsService::new_deferred(storage, catalog()).unwrap();
 
         let outcome = service
@@ -1075,8 +1064,7 @@ mod tests {
 
     #[test]
     fn unknown_first_run_probes_preserve_the_fallback_enablement() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let (service, plan) = SettingsService::new_deferred(storage, catalog()).unwrap();
         let unknown = ["claude", "codex", "cursor", "antigravity", "openrouter"]
             .into_iter()
@@ -1098,8 +1086,7 @@ mod tests {
 
     #[test]
     fn unknown_reset_probe_preserves_existing_detection_and_enablement() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service =
             SettingsService::new_for_test(storage, catalog(), &HashSet::from(["codex".to_owned()]))
                 .unwrap();
@@ -1108,18 +1095,8 @@ mod tests {
         results.insert("codex".to_owned(), CredentialProbeStatus::Unknown);
 
         let outcome = service.apply_credential_detection(&plan, &results).unwrap();
-        let codex = outcome
-            .settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
-        let antigravity = outcome
-            .settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "antigravity")
-            .unwrap();
+        let codex = layout(&outcome.settings, "codex");
+        let antigravity = layout(&outcome.settings, "antigravity");
 
         assert!(codex.detected);
         assert!(codex.enabled);
@@ -1129,8 +1106,7 @@ mod tests {
 
     #[test]
     fn definitive_reset_absence_restores_the_fallback_set() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(
             storage,
             catalog(),
@@ -1156,8 +1132,7 @@ mod tests {
 
     #[test]
     fn unknown_existing_detection_does_not_enable_the_fallback_set() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service =
             SettingsService::new_for_test(storage, catalog(), &HashSet::from(["codex".to_owned()]))
                 .unwrap();
@@ -1168,26 +1143,15 @@ mod tests {
         let outcome = service.apply_credential_detection(&plan, &results).unwrap();
 
         assert_eq!(enabled_ids(&outcome.settings), ["codex"]);
-        assert!(outcome
-            .settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "codex")
-            .is_some_and(|provider| provider.detected));
+        assert!(layout(&outcome.settings, "codex").detected);
     }
 
     #[test]
     fn user_enablement_change_wins_over_a_running_detection_pass() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let (service, plan) = SettingsService::new_deferred(storage, catalog()).unwrap();
         let mut changed = service.get();
-        changed
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "claude")
-            .unwrap()
-            .enabled = false;
+        layout_mut(&mut changed, "claude").enabled = false;
         service.update(changed).unwrap();
 
         let outcome = service
@@ -1195,21 +1159,12 @@ mod tests {
             .unwrap();
 
         assert_eq!(enabled_ids(&outcome.settings), ["codex", "cursor"]);
-        assert!(
-            outcome
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "antigravity")
-                .unwrap()
-                .detected
-        );
+        assert!(layout(&outcome.settings, "antigravity").detected);
     }
 
     #[test]
     fn deferred_new_provider_is_auto_enabled_only_once() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let registry = catalog();
         let mut saved = default_settings(&registry, &HashSet::from(["codex".to_owned()]));
         saved.known_provider_ids.retain(|id| id != "antigravity");
@@ -1222,22 +1177,9 @@ mod tests {
             SettingsService::new_deferred(storage.clone(), registry.clone()).unwrap();
         let detected = probe_results(&["codex", "antigravity"]);
         let outcome = first.apply_credential_detection(&plan, &detected).unwrap();
-        assert!(
-            outcome
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "antigravity")
-                .unwrap()
-                .enabled
-        );
+        assert!(layout(&outcome.settings, "antigravity").enabled);
         let mut disabled = outcome.settings;
-        disabled
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "antigravity")
-            .unwrap()
-            .enabled = false;
+        layout_mut(&mut disabled, "antigravity").enabled = false;
         first.update(disabled).unwrap();
         drop(first);
 
@@ -1245,21 +1187,12 @@ mod tests {
         let outcome = second
             .apply_credential_detection(&second_plan, &detected)
             .unwrap();
-        assert!(
-            !outcome
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "antigravity")
-                .unwrap()
-                .enabled
-        );
+        assert!(!layout(&outcome.settings, "antigravity").enabled);
     }
 
     #[test]
     fn account_name_and_rename_availability_survive_a_restart() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         storage
             .save_provider_account_record("claude", "identity-a", "claude", "{}")
             .unwrap();
@@ -1294,8 +1227,7 @@ mod tests {
 
     #[test]
     fn codex_names_follow_accounts_when_the_active_login_changes() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(
             storage.clone(),
             catalog(),
@@ -1370,8 +1302,7 @@ mod tests {
 
     #[test]
     fn codex_names_stay_on_their_own_account_across_restarts() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let launch = |identity: &str| {
             let (service, _) = SettingsService::new_deferred(storage.clone(), catalog()).unwrap();
             service
@@ -1415,8 +1346,7 @@ mod tests {
 
     #[test]
     fn account_revision_only_changes_when_the_active_identity_changes() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service =
             SettingsService::new_for_test(storage, catalog(), &HashSet::from(["codex".to_owned()]))
                 .unwrap();
@@ -1438,8 +1368,7 @@ mod tests {
 
     #[test]
     fn settings_revision_rejects_a_stale_full_snapshot() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(storage, catalog(), &HashSet::new()).unwrap();
         let initial_revision = service.settings_revision();
         let stale = service.get();
@@ -1466,8 +1395,7 @@ mod tests {
 
     #[test]
     fn launch_at_login_is_never_stored() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service =
             SettingsService::new_for_test(storage.clone(), catalog(), &HashSet::new()).unwrap();
         let mut settings = service.get();
@@ -1481,8 +1409,7 @@ mod tests {
 
     #[test]
     fn settings_revision_tracks_each_persisted_mutation_path() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(storage, catalog(), &HashSet::new()).unwrap();
         let mut revision = service.settings_revision();
 
@@ -1527,8 +1454,7 @@ mod tests {
 
     #[test]
     fn unchanged_credential_probe_does_not_create_a_settings_revision() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service =
             SettingsService::new_for_test(storage, catalog(), &HashSet::from(["codex".to_owned()]))
                 .unwrap();
@@ -1545,8 +1471,7 @@ mod tests {
 
     #[test]
     fn stale_settings_save_cannot_move_a_name_to_the_new_active_account() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service =
             SettingsService::new_for_test(storage, catalog(), &HashSet::from(["codex".to_owned()]))
                 .unwrap();
@@ -1601,8 +1526,7 @@ mod tests {
 
     #[test]
     fn codex_name_typed_while_signed_out_is_kept_by_the_original_account() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         storage
             .save_provider_account_record("codex", "aaaaaaaa11111111", "codex", "{}")
             .unwrap();
@@ -1631,8 +1555,7 @@ mod tests {
 
     #[test]
     fn unrelated_toggle_does_not_cancel_new_provider_detection() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let registry = catalog();
         let mut saved = default_settings(&registry, &HashSet::from(["claude".to_owned()]));
         saved.known_provider_ids.retain(|id| id != "antigravity");
@@ -1642,36 +1565,15 @@ mod tests {
         storage.save_settings(&saved).unwrap();
         let (service, plan) = SettingsService::new_deferred(storage, registry).unwrap();
         let mut changed = service.get();
-        changed
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "claude")
-            .unwrap()
-            .enabled = false;
+        layout_mut(&mut changed, "claude").enabled = false;
         service.update(changed).unwrap();
 
         let outcome = service
             .apply_credential_detection(&plan, &probe_results(&["antigravity"]))
             .unwrap();
 
-        assert!(
-            outcome
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "antigravity")
-                .unwrap()
-                .enabled
-        );
-        assert!(
-            !outcome
-                .settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "claude")
-                .unwrap()
-                .enabled
-        );
+        assert!(layout(&outcome.settings, "antigravity").enabled);
+        assert!(!layout(&outcome.settings, "claude").enabled);
     }
 
     #[test]
@@ -1702,11 +1604,7 @@ mod tests {
         let detected = HashSet::from(["codex".to_owned()]);
         let catalog = catalog();
         let mut settings = default_settings(&catalog, &detected);
-        let codex = settings
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
+        let codex = layout_mut(&mut settings, "codex");
         let pinned = codex
             .metrics
             .iter_mut()
@@ -1717,11 +1615,7 @@ mod tests {
 
         normalize(&catalog, &mut settings, &detected);
 
-        let pinned = settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "codex")
-            .unwrap()
+        let pinned = layout(&settings, "codex")
             .metrics
             .iter()
             .find(|metric| metric.id == pinned_id)
@@ -1750,11 +1644,7 @@ mod tests {
         let detected = HashSet::from(["codex".to_owned()]);
         let catalog = catalog();
         let mut settings = default_settings(&catalog, &detected);
-        let codex = settings
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
+        let codex = layout_mut(&mut settings, "codex");
         codex.metrics.retain(|metric| {
             !matches!(
                 metric.id.as_str(),
@@ -1764,11 +1654,7 @@ mod tests {
 
         normalize(&catalog, &mut settings, &detected);
 
-        let codex = settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
+        let codex = layout(&settings, "codex");
         assert_eq!(
             &codex.metrics[..2]
                 .iter()
@@ -1791,8 +1677,7 @@ mod tests {
 
     #[test]
     fn layout_and_preferences_survive_a_service_restart() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let detected = HashSet::from(["codex".to_owned(), "antigravity".to_owned()]);
         let catalog = catalog();
         let first =
@@ -1819,22 +1704,11 @@ mod tests {
             .retain(|provider| provider.id != "antigravity");
         let detected = HashSet::from(["codex".to_owned(), "antigravity".to_owned()]);
         normalize(&catalog, &mut settings, &detected);
-        let antigravity = settings
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "antigravity")
-            .unwrap();
+        let antigravity = layout_mut(&mut settings, "antigravity");
         assert!(antigravity.enabled);
         antigravity.enabled = false;
         normalize(&catalog, &mut settings, &detected);
-        assert!(
-            !settings
-                .providers
-                .iter()
-                .find(|provider| provider.id == "antigravity")
-                .unwrap()
-                .enabled
-        );
+        assert!(!layout(&settings, "antigravity").enabled);
     }
 
     #[test]
@@ -1857,11 +1731,10 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["claude", "claude@1234abcd", "codex"]
         );
-        assert!(settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "claude@1234abcd")
-            .is_some_and(|provider| provider.enabled && provider.detected));
+        assert!(
+            layout(&settings, "claude@1234abcd").enabled
+                && layout(&settings, "claude@1234abcd").detected
+        );
     }
 
     #[test]
@@ -1869,11 +1742,7 @@ mod tests {
         let account_catalog = catalog_with_claude_account();
         let detected = HashSet::from(["claude@1234abcd".to_owned()]);
         let mut settings = default_settings(&account_catalog, &detected);
-        let account = settings
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "claude@1234abcd")
-            .unwrap();
+        let account = layout_mut(&mut settings, "claude@1234abcd");
         account.enabled = false;
         account.expanded = true;
         account.metrics.reverse();
@@ -1881,22 +1750,14 @@ mod tests {
 
         let persisted = HashSet::from(["claude@1234abcd".to_owned()]);
         normalize_with_persisted_accounts(&catalog(), &mut settings, &HashSet::new(), &persisted);
-        let unavailable = settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "claude@1234abcd")
-            .unwrap();
+        let unavailable = layout(&settings, "claude@1234abcd");
         assert!(!unavailable.detected);
         assert!(!unavailable.enabled);
         assert!(unavailable.expanded);
         assert_eq!(unavailable.metrics, expected_metrics);
 
         normalize(&account_catalog, &mut settings, &detected);
-        let restored = settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "claude@1234abcd")
-            .unwrap();
+        let restored = layout(&settings, "claude@1234abcd");
         assert!(restored.detected);
         assert!(!restored.enabled);
         assert!(restored.expanded);
@@ -1928,11 +1789,7 @@ mod tests {
     fn swapped_default_keeps_the_absent_bare_accounts_customization() {
         let base = catalog();
         let mut settings = default_settings(&base, &HashSet::from(["claude".to_owned()]));
-        let original = settings
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "claude")
-            .unwrap();
+        let original = layout_mut(&mut settings, "claude");
         original.expanded = true;
         original.metrics.reverse();
         let expected_metrics = original.metrics.clone();
@@ -1942,21 +1799,13 @@ mod tests {
 
         let mut current_default = claude_account_definition();
         current_default.fallback_enabled = true;
-        let swapped_catalog = Arc::new(
-            ProviderRegistry::new(
-                [
-                    current_default,
-                    codex::definition(),
-                    cursor::definition(),
-                    antigravity::definition(),
-                    openrouter::definition(),
-                ]
-                .into_iter()
-                .map(|definition| Arc::new(CatalogProvider(definition)) as Arc<dyn UsageProvider>)
-                .collect(),
-            )
-            .unwrap(),
-        );
+        let swapped_catalog = registry(vec![
+            current_default,
+            codex::definition(),
+            cursor::definition(),
+            antigravity::definition(),
+            openrouter::definition(),
+        ]);
         let persisted = HashSet::from(["claude".to_owned(), "claude@1234abcd".to_owned()]);
         normalize_with_persisted_accounts(
             &swapped_catalog,
@@ -1965,11 +1814,7 @@ mod tests {
             &persisted,
         );
 
-        let unavailable = settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "claude")
-            .unwrap();
+        let unavailable = layout(&settings, "claude");
         assert!(!unavailable.detected);
         assert!(unavailable.expanded);
         assert_eq!(unavailable.metrics, expected_metrics);
@@ -1977,11 +1822,7 @@ mod tests {
             settings.provider_names.get("claude").map(String::as_str),
             Some("Personal")
         );
-        assert!(settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "claude@1234abcd")
-            .is_some_and(|provider| provider.detected));
+        assert!(layout(&settings, "claude@1234abcd").detected);
     }
 
     #[test]
@@ -2065,17 +1906,12 @@ mod tests {
 
     #[test]
     fn provider_reset_uses_the_backend_catalog_and_preserves_provider_state() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let detected = HashSet::from(["codex".to_owned()]);
         let catalog = catalog();
         let service = SettingsService::new_for_test(storage, catalog.clone(), &detected).unwrap();
         let mut settings = service.get();
-        let codex = settings
-            .providers
-            .iter_mut()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
+        let codex = layout_mut(&mut settings, "codex");
         codex.enabled = false;
         codex.expanded = true;
         codex.metrics.reverse();
@@ -2089,17 +1925,9 @@ mod tests {
                 service.account_revision(),
             )
             .unwrap();
-        let codex = reset
-            .providers
-            .iter()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
+        let codex = layout(&reset, "codex");
         let defaults = default_settings(&catalog, &detected);
-        let default_codex = defaults
-            .providers
-            .iter()
-            .find(|provider| provider.id == "codex")
-            .unwrap();
+        let default_codex = layout(&defaults, "codex");
 
         assert!(!codex.enabled);
         assert!(codex.detected);
@@ -2109,8 +1937,7 @@ mod tests {
 
     #[test]
     fn full_reset_restores_defaults_without_deleting_usage_or_accounts() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         storage
             .save_provider_account_record(
                 "codex",
@@ -2128,15 +1955,8 @@ mod tests {
             )
             .unwrap();
         let snapshot = ProviderSnapshot {
-            provider_id: "codex".into(),
             plan: Some("Plus".into()),
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: Default::default(),
-            warnings: Vec::new(),
-            refreshed_at: chrono::Utc::now(),
+            ..empty_snapshot("codex")
         };
         storage.save_snapshot(&snapshot).unwrap();
         let service = SettingsService::new_for_test(
@@ -2202,19 +2022,14 @@ mod tests {
 
     #[test]
     fn api_key_save_marks_and_enables_provider_while_delete_only_clears_detection() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(storage, catalog(), &HashSet::new()).unwrap();
 
         service.record_provider_credential_mutation();
         let saved = service
             .reconcile_provider_credential_state("openrouter", true, true)
             .unwrap();
-        let openrouter = saved
-            .providers
-            .iter()
-            .find(|provider| provider.id == "openrouter")
-            .unwrap();
+        let openrouter = layout(&saved, "openrouter");
         assert!(openrouter.detected);
         assert!(openrouter.enabled);
 
@@ -2222,19 +2037,14 @@ mod tests {
         let deleted = service
             .reconcile_provider_credential_state("openrouter", false, false)
             .unwrap();
-        let openrouter = deleted
-            .providers
-            .iter()
-            .find(|provider| provider.id == "openrouter")
-            .unwrap();
+        let openrouter = layout(&deleted, "openrouter");
         assert!(!openrouter.detected);
         assert!(openrouter.enabled);
     }
 
     #[test]
     fn stale_absent_probe_cannot_undo_an_api_key_save_for_a_detected_provider() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(
             storage,
             catalog(),
@@ -2250,12 +2060,7 @@ mod tests {
         let outcome = service
             .apply_credential_detection(&plan, &probe_results(&[]))
             .unwrap();
-        let openrouter = outcome
-            .settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "openrouter")
-            .unwrap();
+        let openrouter = layout(&outcome.settings, "openrouter");
 
         assert!(openrouter.detected);
         assert!(openrouter.enabled);
@@ -2264,8 +2069,7 @@ mod tests {
 
     #[test]
     fn stale_detected_probe_cannot_undo_an_api_key_delete() {
-        let directory = tempdir().unwrap();
-        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let (_directory, storage) = temp_storage();
         let service = SettingsService::new_for_test(
             storage,
             catalog(),
@@ -2281,12 +2085,7 @@ mod tests {
         let outcome = service
             .apply_credential_detection(&plan, &probe_results(&["openrouter"]))
             .unwrap();
-        let openrouter = outcome
-            .settings
-            .providers
-            .iter()
-            .find(|provider| provider.id == "openrouter")
-            .unwrap();
+        let openrouter = layout(&outcome.settings, "openrouter");
 
         assert!(!openrouter.detected);
         assert!(openrouter.enabled);

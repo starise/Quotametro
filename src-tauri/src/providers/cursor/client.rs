@@ -283,6 +283,24 @@ pub fn session(access_token: &str) -> Option<CursorSession> {
 }
 
 #[cfg(test)]
+impl Endpoints {
+    /// Every endpoint on one fake server.
+    pub(super) fn for_test(base: &str) -> Self {
+        Self {
+            usage: format!("{base}/usage"),
+            plan: format!("{base}/plan"),
+            credits: format!("{base}/credits"),
+            refresh: format!("{base}/token"),
+            rest_usage: format!("{base}/rest"),
+            usage_summary: format!("{base}/summary"),
+            stripe: format!("{base}/stripe"),
+            csv: format!("{base}/csv"),
+            sand_usage: format!("{base}/sand"),
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 
@@ -296,18 +314,7 @@ mod tests {
     }
 
     fn client(base: &str) -> CursorClient {
-        CursorClient::with_endpoints(Endpoints {
-            usage: format!("{base}/usage"),
-            plan: format!("{base}/plan"),
-            credits: format!("{base}/credits"),
-            refresh: format!("{base}/token"),
-            rest_usage: format!("{base}/rest"),
-            usage_summary: format!("{base}/summary"),
-            stripe: format!("{base}/stripe"),
-            csv: format!("{base}/csv"),
-            sand_usage: format!("{base}/sand"),
-        })
-        .unwrap()
+        CursorClient::with_endpoints(Endpoints::for_test(base)).unwrap()
     }
 
     #[test]

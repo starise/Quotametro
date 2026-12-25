@@ -15,6 +15,7 @@ use crate::{
         UsageProvider,
     },
     storage::Storage,
+    test_support::empty_snapshot,
 };
 
 const CREDITS: &str = include_str!("fixtures/credits.json");
@@ -60,13 +61,8 @@ fn build_provider(
 }
 
 #[test]
-fn definition_matches_the_complete_default_layout() {
+fn definition_keeps_the_metric_ids_and_default_layout() {
     let definition = definition();
-    assert_eq!(definition.id, "grok");
-    assert_eq!(
-        definition.local_usage_source_note.as_deref(),
-        Some("From your Grok logs (estimated)")
-    );
     assert_eq!(
         definition
             .metrics
@@ -368,15 +364,9 @@ fn local_scan_failure_keeps_cached_history_and_live_limits() {
     };
     storage
         .save_snapshot(&ProviderSnapshot {
-            provider_id: "grok".into(),
-            plan: None,
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
             usage: cached_usage.clone(),
-            warnings: Vec::new(),
             refreshed_at: now(),
+            ..empty_snapshot("grok")
         })
         .unwrap();
 

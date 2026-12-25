@@ -663,9 +663,9 @@ mod tests {
     };
     use crate::{
         models::{
-            MetricDefinition, MetricSection, MetricSource, ProviderDefinition, ProviderErrorKind,
+            MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind,
             ProviderSnapshot, ProviderViewState, QuotaFormat, QuotaWindow, SnapshotSource,
-            StatusMetric, StatusTone, UsageHistory,
+            StatusMetric, StatusTone,
         },
         policy::{FAILURE_RETRY_BACKOFF, STALE_AFTER},
         providers::{
@@ -673,6 +673,7 @@ mod tests {
         },
         settings::SettingsService,
         storage::Storage,
+        test_support::{definition, empty_snapshot, session_metric},
     };
 
     const TEST_WAIT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -732,7 +733,7 @@ mod tests {
             self.maximum.fetch_max(active, Ordering::SeqCst);
             thread::sleep(self.delay);
             self.active.fetch_sub(1, Ordering::SeqCst);
-            Ok(test_snapshot(self.id))
+            Ok(empty_snapshot(self.id))
         }
     }
 
@@ -758,7 +759,7 @@ mod tests {
             drop(released);
 
             self.active.fetch_sub(1, Ordering::SeqCst);
-            let mut snapshot = test_snapshot(self.id);
+            let mut snapshot = empty_snapshot(self.id);
             snapshot.plan = Some(format!("live-{call}"));
             Ok(snapshot)
         }
@@ -778,7 +779,7 @@ mod tests {
             if call <= self.failures_before_success {
                 Err(ProviderError::new(ProviderErrorKind::Network, "offline"))
             } else {
-                Ok(test_snapshot(self.id))
+                Ok(empty_snapshot(self.id))
             }
         }
     }
@@ -799,7 +800,7 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             thread::sleep(self.delay);
             self.active.fetch_sub(1, Ordering::SeqCst);
-            let mut snapshot = test_snapshot(self.id);
+            let mut snapshot = empty_snapshot(self.id);
             snapshot.plan = credential;
             Ok(snapshot)
         }
@@ -819,12 +820,12 @@ mod tests {
         }
 
         fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
-            Ok(test_snapshot("codex"))
+            Ok(empty_snapshot("codex"))
         }
 
         fn refresh_for_service(&self) -> Result<ProviderRefresh, ProviderError> {
             Ok(ProviderRefresh {
-                snapshot: test_snapshot("codex"),
+                snapshot: empty_snapshot("codex"),
                 cache_identity: Some(self.identity.clone()),
                 account: Some(AccountRefresh {
                     family: "codex",
@@ -836,42 +837,7 @@ mod tests {
     }
 
     fn test_definition(id: &str) -> ProviderDefinition {
-        ProviderDefinition {
-            id: id.into(),
-            display_name: id.into(),
-            short_name: "T".into(),
-            fallback_enabled: true,
-            local_usage_source_note: None,
-            links: vec![],
-            metrics: vec![MetricDefinition::new(
-                format!("{id}.session"),
-                "Session",
-                MetricSource::Quota {
-                    source_id: "session".into(),
-                    session_window: false,
-                },
-                true,
-                true,
-                MetricSection::AlwaysVisible,
-                true,
-                Some("S"),
-                None,
-            )],
-        }
-    }
-
-    fn test_snapshot(provider_id: &str) -> ProviderSnapshot {
-        ProviderSnapshot {
-            provider_id: provider_id.into(),
-            plan: None,
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
-        }
+        definition(id, vec![session_metric(id)])
     }
 
     fn refresh_with_test_timeout(
@@ -904,17 +870,7 @@ mod tests {
 
     #[test]
     fn failed_refresh_preserves_last_successful_snapshot_without_forcing_stale() {
-        let snapshot = ProviderSnapshot {
-            provider_id: "codex".into(),
-            plan: None,
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
-        };
+        let snapshot = empty_snapshot("codex");
         let mut state = ProviderViewState {
             snapshot: Some(snapshot.clone()),
             ..ProviderViewState::default()
@@ -942,7 +898,7 @@ mod tests {
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
 
-        storage.save_snapshot(&test_snapshot("cached")).unwrap();
+        storage.save_snapshot(&empty_snapshot("cached")).unwrap();
         let fresh_service = ProviderService::with_refresh_timeout(
             registry.clone(),
             storage.clone(),
@@ -954,7 +910,7 @@ mod tests {
         assert_eq!(fresh.source, SnapshotSource::Cache);
         assert!(!fresh.stale);
 
-        let mut old_snapshot = test_snapshot("cached");
+        let mut old_snapshot = empty_snapshot("cached");
         old_snapshot.refreshed_at = Utc::now() - STALE_AFTER - chrono::Duration::seconds(1);
         storage.save_snapshot(&old_snapshot).unwrap();
         let old_service = ProviderService::with_refresh_timeout(
@@ -1033,33 +989,19 @@ mod tests {
         assert!(validate_snapshot(&registry, "contract", &wrong_provider).is_err());
 
         let mut unknown_source = snapshot;
-        unknown_source.quotas.push(crate::models::QuotaWindow {
-            id: "unknown".into(),
-            label: "Unknown".into(),
-            used_percent: 0.0,
-            resets_at: None,
-            period_seconds: 1,
-            format: crate::models::QuotaFormat::Percent,
-            used_value: None,
-            limit_value: None,
-            unit: None,
-            estimated: false,
-            source_note: None,
-            currency: None,
-        });
+        unknown_source
+            .quotas
+            .push(crate::models::QuotaWindow::percent(
+                "unknown", "Unknown", 0.0, None, 1,
+            ));
         assert!(validate_snapshot(&registry, "contract", &unknown_source).is_err());
     }
 
     #[test]
     fn snapshot_contract_validates_dynamic_metric_metadata_and_unique_ids() {
-        let definition = ProviderDefinition {
-            id: "dynamic".into(),
-            display_name: "Dynamic".into(),
-            short_name: "D".into(),
-            fallback_enabled: true,
-            local_usage_source_note: None,
-            links: Vec::new(),
-            metrics: vec![
+        let definition = definition(
+            "dynamic",
+            vec![
                 MetricDefinition::quota(
                     "dynamic.searches",
                     "Web Searches",
@@ -1080,22 +1022,15 @@ mod tests {
                     "E",
                 ),
             ],
-        };
+        );
         let registry = ProviderRegistry::from_definitions(vec![definition]).unwrap();
-        let mut snapshot = test_snapshot("dynamic");
+        let mut snapshot = empty_snapshot("dynamic");
         snapshot.quotas.push(QuotaWindow {
-            id: "searches".into(),
-            label: "Web Searches".into(),
-            used_percent: 25.0,
-            resets_at: None,
-            period_seconds: 86_400,
             format: QuotaFormat::Count,
             used_value: Some(25.0),
             limit_value: Some(100.0),
             unit: Some("searches".into()),
-            estimated: false,
-            source_note: None,
-            currency: None,
+            ..QuotaWindow::percent("searches", "Web Searches", 25.0, None, 86_400)
         });
         snapshot.status_metrics.push(StatusMetric {
             id: "extra".into(),
@@ -1174,7 +1109,7 @@ mod tests {
     fn timed_out_refresh_quarantines_the_late_worker_and_releases_waiters() {
         let directory = tempdir().unwrap();
         let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
-        let mut cached = test_snapshot("slow");
+        let mut cached = empty_snapshot("slow");
         cached.plan = Some("cached".into());
         storage.save_snapshot(&cached).unwrap();
 

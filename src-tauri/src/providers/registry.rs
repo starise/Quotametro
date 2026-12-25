@@ -280,31 +280,14 @@ mod tests {
     use std::sync::Arc;
 
     use crate::{
-        models::{
-            MetricDefinition, MetricSection, MetricSource, ProviderDefinition, ProviderSnapshot,
-        },
+        models::{MetricSection, MetricSource, ProviderDefinition, ProviderSnapshot},
         providers::{ProviderError, UsageProvider},
+        test_support::{self, session_metric},
     };
 
-    use super::{ProviderRegistry, ProviderRegistryError};
-
-    struct StubProvider(ProviderDefinition);
+    use super::{DefinitionOnlyProvider, ProviderRegistry, ProviderRegistryError};
 
     struct ApiKeyStubProvider(ProviderDefinition);
-
-    impl UsageProvider for StubProvider {
-        fn definition(&self) -> ProviderDefinition {
-            self.0.clone()
-        }
-
-        fn has_local_credentials(&self) -> bool {
-            false
-        }
-
-        fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
-            unreachable!()
-        }
-    }
 
     impl UsageProvider for ApiKeyStubProvider {
         fn definition(&self) -> ProviderDefinition {
@@ -325,32 +308,11 @@ mod tests {
     }
 
     fn definition(id: &str) -> ProviderDefinition {
-        ProviderDefinition {
-            id: id.into(),
-            display_name: "Provider".into(),
-            short_name: "P".into(),
-            fallback_enabled: true,
-            local_usage_source_note: None,
-            links: vec![],
-            metrics: vec![MetricDefinition::new(
-                format!("{id}.session"),
-                "Session",
-                MetricSource::Quota {
-                    source_id: "session".into(),
-                    session_window: true,
-                },
-                true,
-                true,
-                MetricSection::AlwaysVisible,
-                true,
-                Some("S"),
-                None,
-            )],
-        }
+        test_support::definition(id, vec![session_metric(id)])
     }
 
     fn runtime(definition: ProviderDefinition) -> Arc<dyn UsageProvider> {
-        Arc::new(StubProvider(definition))
+        Arc::new(DefinitionOnlyProvider(definition))
     }
 
     #[test]
