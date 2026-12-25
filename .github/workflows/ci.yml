@@ -24,17 +24,9 @@ jobs:
           echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $RUNNER_TEMP/actionlint.tar.gz" \
             | sha256sum --check --strict
           tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP" actionlint
-          "$RUNNER_TEMP/actionlint" -shellcheck= -pyflakes=
+          "$RUNNER_TEMP/actionlint"
 
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
-
-      - uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/setup-toolchain
 
       - name: Check project contracts
         run: pnpm check:repo
@@ -81,24 +73,9 @@ jobs:
             librsvg2-dev \
             xvfb
 
-      - uses: actions/setup-node@v7
+      - uses: ./.github/actions/setup-toolchain
         with:
-          node-version: 26
-
-      - uses: pnpm/action-setup@v6
-        with:
-          run_install: false
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
-
-      - name: Install frontend dependencies
-        run: pnpm install --frozen-lockfile
+          rust: 'true'
 
       - name: Check Rust
         run: pnpm check:rust
@@ -115,6 +92,8 @@ jobs:
       - name: Test Linux Secret Service integration
         if: runner.os == 'Linux'
         run: |
+          # The inner bash must expand these variables, not this shell.
+          # shellcheck disable=SC2016
           xvfb-run -a dbus-run-session -- bash -euo pipefail -c '
             original_home="${HOME}"
             export RUSTUP_HOME="${RUSTUP_HOME:-${original_home}/.rustup}"

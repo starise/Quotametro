@@ -1,0 +1,33 @@
+name: Set up the toolchain
+description: Installs Node.js, pnpm, and the frontend dependencies, plus Rust on request.
+
+inputs:
+  rust:
+    description: Also install stable Rust with clippy and rustfmt, and restore the Cargo cache.
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 26
+
+    - uses: pnpm/action-setup@v6
+      with:
+        run_install: false
+
+    - if: inputs.rust == 'true'
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        components: clippy,rustfmt
+
+    - if: inputs.rust == 'true'
+      uses: Swatinem/rust-cache@v2
+      with:
+        workspaces: src-tauri -> target
+
+    - name: Install frontend dependencies
+      shell: bash
+      run: pnpm install --frozen-lockfile

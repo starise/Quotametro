@@ -30,40 +30,4 @@ jobs:
             *[!0]*) ;;
             *) echo 'The push created the branch: no earlier commit to compare.'; exit 0 ;;
           esac
-          git rev-parse --verify "$BASE_SHA^{commit}" >/dev/null
-          git rev-parse --verify "${HEAD_SHA:?Missing head}^{commit}" >/dev/null
-          # Cocogitto 7.0.0 needs a Git signature even when verifying stdin.
-          git config --local user.name 'Repo Setup CI'
-          git config --local user.email 'repo-setup-ci@example.invalid'
-          # The commit-msg hook holds the message rules, so CI applies the same ones.
-          mise exec cocogitto -- cog install-hook commit-msg
-          mise exec cocogitto -- python3 - <<'PY'
-          import os
-          import subprocess
-          import tempfile
-
-          base, head = os.environ["BASE_SHA"], os.environ["HEAD_SHA"]
-          hook = subprocess.check_output(
-              ["git", "rev-parse", "--git-path", "hooks/commit-msg"], text=True
-          ).strip()
-          commits = subprocess.check_output(
-              ["git", "rev-list", "--no-merges", f"{base}..{head}"], text=True
-          )
-          for commit in commits.split():
-              message = subprocess.check_output(
-                  ["git", "show", "-s", "--no-show-signature", "--encoding=UTF-8",
-                   "--format=%B", commit, "--"], encoding="utf-8"
-              )
-              # Cocogitto merges cog.toml ignore flags with the CLI flags.
-              subject = "\n".join(
-                  line for line in message.split("\n") if not line.lstrip().startswith("#")
-              ).lstrip()
-              if subject.startswith(("Merge ", "Pull request", "fixup!", "squash!", "amend!")):
-                  raise SystemExit(f"{commit}: merge or autosquash message in an ordinary commit")
-              with tempfile.NamedTemporaryFile("w", encoding="utf-8", delete=False) as file:
-                  file.write(message)
-              rejected = subprocess.run([hook, file.name]).returncode
-              os.unlink(file.name)
-              if rejected:
-                  raise SystemExit(f"{commit}: message rejected by the commit-msg hook")
-          PY
+          bash .github/scripts/check-commit-messages.sh "$BASE_SHA" "${HEAD_SHA:?Missing head}"

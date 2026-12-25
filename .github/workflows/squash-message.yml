@@ -28,13 +28,10 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           MISE_EXEC_AUTO_INSTALL: 'false'
         run: |
-          # Cocogitto 7.0.0 needs a Git signature even when verifying stdin.
-          git config --local user.name 'Repo Setup CI'
-          git config --local user.email 'repo-setup-ci@example.invalid'
-          # The commit-msg hook holds the message rules, so CI applies the same ones.
-          mise exec cocogitto -- cog install-hook commit-msg
+          bash .github/scripts/check-commit-messages.sh "${BASE_SHA:?Missing base}" "${HEAD_SHA:?Missing head}"
+          # The script installed the hook.
           hook="$(git rev-parse --git-path hooks)/commit-msg"
-          # Cocogitto drops `#` lines and can ignore merge and autosquash messages.
+          # Cocogitto can ignore autosquash messages.
           case "$TITLE" in
             [!a-z]* | 'fixup!'* | 'squash!'* | 'amend!'*)
               echo 'The title must start with a lowercase commit type.' >&2; exit 1 ;;
@@ -42,12 +39,3 @@ jobs:
           # The title with its number suffix becomes the squash commit header.
           printf '%s (#%s)\n' "${TITLE:?Missing title}" "$NUMBER" > "$RUNNER_TEMP/message"
           "$hook" "$RUNNER_TEMP/message" || { echo 'Shorten or fix the pull request title.' >&2; exit 1; }
-          for commit in $(git rev-list --no-merges "${BASE_SHA:?Missing base}..${HEAD_SHA:?Missing head}"); do
-            git show -s --no-show-signature --encoding=UTF-8 --format=%B "$commit" > "$RUNNER_TEMP/message"
-            # The branch commits become the squash body, so fixups must be folded first.
-            case "$(head -n 1 "$RUNNER_TEMP/message")" in
-              'fixup!'* | 'squash!'* | 'amend!'*)
-                echo "Fold commit $commit with git rebase --autosquash and force push." >&2; exit 1 ;;
-            esac
-            "$hook" "$RUNNER_TEMP/message" || { echo "Reword commit $commit." >&2; exit 1; }
-          done
