@@ -453,16 +453,15 @@ fn account_display_name(label: Option<&str>, id: &str) -> String {
     let Some(label) = label.map(str::trim).filter(|value| !value.is_empty()) else {
         return id.to_owned();
     };
-    if let Some(organization) = label
-        .strip_suffix(')')
-        .and_then(|value| value.rsplit_once('('))
-    {
-        let organization = organization.1.trim();
-        if !organization.is_empty() {
-            return format!("Claude — {organization}");
-        }
-    }
-    format!("Claude — {label}")
+    // `parse_identity` writes "email (organization)"; either part may also be stored alone, and an
+    // organization name can hold parentheses of its own.
+    let organization = label
+        .split_once(" (")
+        .filter(|(email, _)| email.contains('@') && !email.contains(char::is_whitespace))
+        .and_then(|(_, rest)| rest.strip_suffix(')'))
+        .map(str::trim)
+        .filter(|organization| !organization.is_empty());
+    format!("Claude — {}", organization.unwrap_or(label))
 }
 
 fn account_display_name_for_id(label: Option<&str>, id: &str) -> String {
@@ -570,9 +569,9 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        allocate_account_id, canonical, discover_in, identity_stamp, keychain_literals,
-        reconcile_accounts, should_probe_credential_store, DiscoveredClaudeAccount,
-        DiscoveredClaudeAccounts,
+        account_display_name, allocate_account_id, canonical, discover_in, identity_stamp,
+        keychain_literals, reconcile_accounts, should_probe_credential_store,
+        DiscoveredClaudeAccount, DiscoveredClaudeAccounts,
     };
     use crate::{providers::claude::auth::ClaudeCredentialScope, storage::Storage};
 
@@ -759,6 +758,20 @@ mod tests {
         )
         .unwrap();
         assert!(absent.accounts.is_empty());
+    }
+
+    #[test]
+    fn organization_names_with_parentheses_stay_whole_in_the_card_title() {
+        for (label, title) in [
+            ("a@b.com (Acme)", "Claude — Acme"),
+            ("a@b.com (Acme (EU))", "Claude — Acme (EU)"),
+            ("a@b.com (Acme (EU) Labs)", "Claude — Acme (EU) Labs"),
+            ("Acme (EU)", "Claude — Acme (EU)"),
+            ("Jo's Org (EU)", "Claude — Jo's Org (EU)"),
+            ("a@b.com", "Claude — a@b.com"),
+        ] {
+            assert_eq!(account_display_name(Some(label), "claude@1234abcd"), title);
+        }
     }
 
     #[test]
