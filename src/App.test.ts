@@ -814,6 +814,34 @@ describe('Quotametro dashboard', () => {
     );
   });
 
+  it('keeps the previous shortcut and explains why a key was rejected', async () => {
+    const saved = {
+      ...settingsState,
+      settings: { ...settingsState.settings, globalShortcut: 'Ctrl+Shift+Q' },
+    };
+    const rejected: unknown[] = [];
+    mockInvoke((command: string, args?: InvokeArgs) => {
+      if (command === 'get_app_settings') return Promise.resolve(saved);
+      if (command === 'save_app_settings') {
+        rejected.push(args?.settings?.globalShortcut);
+        return Promise.reject('That global shortcut is invalid or already in use.');
+      }
+      return appCommands(command, args);
+    });
+    render(App);
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const recorder = screen.getByRole('button', { name: 'Ctrl+Shift+Q' });
+    await fireEvent.click(recorder);
+    await fireEvent.keyDown(recorder, { key: "'", code: 'Quote', ctrlKey: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That global shortcut is invalid or already in use.',
+    );
+    await waitFor(() => expect(recorder).toHaveTextContent('Ctrl+Shift+Q'));
+    expect(rejected).toEqual(['Ctrl+Unidentified']);
+  });
+
   it('confirms a full settings reset without deleting credentials or usage data', async () => {
     render(App);
     await screen.findByText('Plus');
