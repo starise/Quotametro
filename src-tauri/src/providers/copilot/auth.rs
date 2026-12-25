@@ -58,7 +58,6 @@ trait TextFileAccess: Send + Sync {
     fn read_text(&self, path: &Path) -> Option<String>;
 }
 
-#[derive(Default)]
 struct LocalTextFiles;
 
 impl TextFileAccess for LocalTextFiles {
@@ -75,7 +74,6 @@ trait GhTokenCommand: Send + Sync {
     fn token(&self) -> Option<CopilotToken>;
 }
 
-#[derive(Default)]
 struct LocalGhTokenCommand;
 
 impl GhTokenCommand for LocalGhTokenCommand {
@@ -89,7 +87,6 @@ trait CredentialAccess: Send + Sync {
     fn read_service(&self, service: &str) -> Option<Vec<u8>>;
 }
 
-#[derive(Default)]
 struct SystemCredentials;
 
 impl CredentialAccess for SystemCredentials {
@@ -305,12 +302,6 @@ fn visit_candidate<B>(
     match visit(candidate) {
         ControlFlow::Break(result) => Some(result),
         ControlFlow::Continue(()) => None,
-    }
-}
-
-impl Default for CopilotAuthStore {
-    fn default() -> Self {
-        Self::new()
     }
 }
 

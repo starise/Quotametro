@@ -4,20 +4,12 @@
 
   interface Props {
     size?: number;
-    decorative?: boolean;
   }
 
-  let { size = 18, decorative = true }: Props = $props();
+  let { size = 18 }: Props = $props();
 </script>
 
-<img
-  src={quotametroMark}
-  width={size}
-  height={size}
-  alt={decorative ? '' : 'Quotametro'}
-  aria-hidden={decorative}
-  draggable="false"
->
+<img src={quotametroMark} width={size} height={size} alt="" aria-hidden="true" draggable="false">
 
 <style>
   img {

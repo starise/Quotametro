@@ -292,7 +292,7 @@ jobs:
         uses: ./.release-workflow/.github/actions/platform-smoke
         with:
           artifact-root: ${{ matrix.smoke-artifact-root }}
-          release-validation: ${{ (runner.os == 'Linux' || (runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true')) && 'true' || 'false' }}
+          release-validation: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && 'true' || 'false' }}
           windows-signer-subject: ${{ runner.os == 'Windows' && needs.validate.outputs.windows_signing == 'true' && vars.WINDOWS_SIGNER_SUBJECT || '' }}
 
   build-macos:

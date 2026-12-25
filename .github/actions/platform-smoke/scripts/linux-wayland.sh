@@ -2,17 +2,8 @@
 set -euo pipefail
 
 binary="$(realpath "${1:?Linux release binary is required}")"
-release_validation="${2:-false}"
-case "${release_validation}" in
-  true | false) ;;
-  *)
-    echo "Linux release validation must be true or false: ${release_validation}" >&2
-    exit 1
-    ;;
-esac
 test -x "${binary}"
 export QUOTAMETRO_SMOKE_BINARY="${binary}"
-export QUOTAMETRO_SMOKE_RELEASE_VALIDATION="${release_validation}"
 
 dbus-run-session -- bash -euo pipefail -c '
   runner_temp="${RUNNER_TEMP:-${TMPDIR:-/tmp}}"

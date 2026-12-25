@@ -112,14 +112,6 @@ export function resetProviderCustomization(
   });
 }
 
-export function requestNotificationPermission() {
-  return invoke<SettingsViewState>('request_notification_permission');
-}
-
-export function openNotificationSettings() {
-  return invoke<void>('open_notification_settings');
-}
-
 export function getLogPath() {
   return invoke<string>('get_log_path');
 }

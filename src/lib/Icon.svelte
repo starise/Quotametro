@@ -1,7 +1,6 @@
 <script lang="ts">
   type IconName =
     | 'about'
-    | 'back'
     | 'check'
     | 'clear-filled'
     | 'close'
@@ -13,7 +12,6 @@
     | 'flame-filled'
     | 'grip-dots'
     | 'grip-lines'
-    | 'lock'
     | 'pin'
     | 'pin-filled'
     | 'external-link'
@@ -50,9 +48,7 @@
   stroke-linejoin="round"
   aria-hidden="true"
 >
-  {#if name === 'back'}
-    <path d="m14.5 5-7 7 7 7" />
-  {:else if name === 'chevron-left'}
+  {#if name === 'chevron-left'}
     <path d="m14.5 5-7 7 7 7" />
   {:else if name === 'chevron-right'}
     <path d="m9.5 5 7 7-7 7" />
@@ -95,9 +91,6 @@
       d="M10.6 6.2A10 10 0 0 1 12 6c6 0 9.5 6 9.5 6a16 16 0 0 1-2.1 2.8M6.1 6.1C3.8 7.7 2.5 12 2.5 12s3.5 6 9.5 6a9.7 9.7 0 0 0 4-.9"
     />
     <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" />
-  {:else if name === 'lock'}
-    <rect x="5" y="10" width="14" height="10" rx="2" />
-    <path d="M8 10V7a4 4 0 0 1 8 0v3" />
   {:else if name === 'pin'}
     <path d="M9 3h6v4.2c0 1.7.7 3.1 2 4.3V13H7v-1.5c1.3-1.2 2-2.6 2-4.3V3Z" />
     <path d="M12 13v8" />

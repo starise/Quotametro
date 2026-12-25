@@ -1,4 +1,4 @@
-use std::{collections::HashMap, path::PathBuf};
+use std::{collections::HashMap, path::Path};
 
 use chrono::{DateTime, Local, Utc};
 
@@ -17,12 +17,6 @@ const SCAN_DAYS: i64 = 33;
 pub(crate) const USAGE_SOURCE_NOTE: &str =
     "From your OpenCode local database; missing costs use catalog estimates";
 
-#[derive(Debug)]
-pub(crate) struct OpenCodeUsageScan {
-    pub(crate) usage: UsageHistory,
-    pub(crate) warnings: Vec<String>,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) struct OpenCodeUsageScanner {
     paths: OpenCodePaths,
@@ -33,89 +27,20 @@ impl OpenCodeUsageScanner {
         Self { paths }
     }
 
-    #[cfg(test)]
-    pub(crate) fn for_paths(paths: Vec<PathBuf>) -> Self {
-        let data_directory = paths
-            .first()
-            .and_then(|path| path.parent())
-            .unwrap_or_else(|| std::path::Path::new("."))
-            .to_path_buf();
-        Self::new(OpenCodePaths::for_data_directory(data_directory))
-    }
-
     pub(crate) fn scan(
         &self,
         now: DateTime<Utc>,
         pricing: &ModelPricing,
-    ) -> Result<Option<OpenCodeUsageScan>, OpenCodeError> {
-        let paths = self.paths.database_files()?;
-        self.scan_paths(paths, now, pricing)
-    }
-
-    pub(crate) fn scan_paths(
-        &self,
-        mut paths: Vec<PathBuf>,
-        now: DateTime<Utc>,
-        pricing: &ModelPricing,
-    ) -> Result<Option<OpenCodeUsageScan>, OpenCodeError> {
-        paths.sort();
-        paths.dedup();
-        self.scan_sorted_paths(paths, now, pricing)
-    }
-
-    fn scan_sorted_paths(
-        &self,
-        paths: Vec<PathBuf>,
-        now: DateTime<Utc>,
-        pricing: &ModelPricing,
-    ) -> Result<Option<OpenCodeUsageScan>, OpenCodeError> {
-        if paths.is_empty() {
-            return Ok(None);
+    ) -> Result<Option<UsageHistory>, OpenCodeError> {
+        match self.paths.database_file()? {
+            Some(path) => scan_database(&path, now, pricing),
+            None => Ok(None),
         }
-
-        let cutoff_ms = (now - chrono::Duration::days(SCAN_DAYS)).timestamp_millis();
-        let mut records = Vec::new();
-        let mut usable_databases = 0_usize;
-        let mut failed_databases = 0_usize;
-        for path in paths {
-            match read_database(&path, cutoff_ms, pricing) {
-                Ok(DatabaseRead::Missing) => {}
-                Ok(DatabaseRead::Usable(database)) => {
-                    usable_databases += 1;
-                    records.extend(database.records);
-                }
-                Err(()) => failed_databases += 1,
-            }
-        }
-        if usable_databases == 0 {
-            return if failed_databases == 0 {
-                Ok(None)
-            } else {
-                Err(OpenCodeError::DatabaseUnreadable)
-            };
-        }
-
-        let records = deduplicate(records);
-        let mut warnings = Vec::new();
-        if failed_databases > 0 {
-            crate::app_warn!(
-                "plugin:opencode",
-                "{failed_databases} local database(s) could not be read; usable sources remain"
-            );
-            warnings.push(
-                "Some OpenCode databases could not be read; available local usage is shown.".into(),
-            );
-        }
-
-        Ok(Some(OpenCodeUsageScan {
-            usage: aggregate_history(&records, now),
-            warnings,
-        }))
     }
 
     pub(crate) fn has_hosted_usage(&self) -> bool {
-        let paths = match self.paths.database_files() {
-            Ok(paths) => paths,
+        let path = match self.paths.database_file() {
+            Ok(path) => path,
             Err(_) => {
                 crate::app_warn!(
                     "plugin:opencode",
@@ -124,16 +49,31 @@ impl OpenCodeUsageScanner {
                 return true;
             }
         };
-        paths.iter().any(|path| match has_hosted_usage(path) {
+        path.is_some_and(|path| match has_hosted_usage(&path) {
             Ok(found) => found,
             Err(()) => {
                 crate::app_warn!(
                     "plugin:opencode",
-                    "usage probe could not read one local database"
+                    "usage probe could not read the local database"
                 );
                 false
             }
         })
+    }
+}
+
+pub(crate) fn scan_database(
+    path: &Path,
+    now: DateTime<Utc>,
+    pricing: &ModelPricing,
+) -> Result<Option<UsageHistory>, OpenCodeError> {
+    let cutoff_ms = (now - chrono::Duration::days(SCAN_DAYS)).timestamp_millis();
+    match read_database(path, cutoff_ms, pricing) {
+        Ok(DatabaseRead::Missing) => Ok(None),
+        Ok(DatabaseRead::Usable(records)) => {
+            Ok(Some(aggregate_history(&deduplicate(records), now)))
+        }
+        Err(()) => Err(OpenCodeError::DatabaseUnreadable),
     }
 }
 

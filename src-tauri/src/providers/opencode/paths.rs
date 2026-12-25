@@ -54,13 +54,13 @@ impl OpenCodePaths {
         self.database.clone()
     }
 
-    /// The database OpenCode itself opens, so at most one file.
-    pub(crate) fn database_files(&self) -> Result<Vec<PathBuf>, OpenCodeError> {
+    /// The database OpenCode itself opens, if it exists.
+    pub(crate) fn database_file(&self) -> Result<Option<PathBuf>, OpenCodeError> {
         let Some(path) = &self.database else {
-            return Ok(Vec::new());
+            return Ok(None);
         };
         match fs::metadata(path) {
-            Ok(_) => Ok(vec![path.clone()]),
+            Ok(_) => Ok(Some(path.clone())),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 let parent_is_file = path
                     .parent()
@@ -69,7 +69,7 @@ impl OpenCodePaths {
                 if parent_is_file {
                     Err(OpenCodeError::DataDirectoryUnreadable)
                 } else {
-                    Ok(Vec::new())
+                    Ok(None)
                 }
             }
             Err(_) => Err(OpenCodeError::DataDirectoryUnreadable),
@@ -77,42 +77,32 @@ impl OpenCodePaths {
     }
 
     pub(crate) fn go_api_key(&self) -> Result<Option<Zeroizing<String>>, OpenCodeError> {
-        let mut imported = false;
-        for path in self.database_files()? {
-            let Ok(mut database) = open_read_only(&path) else {
-                continue;
-            };
-            let Ok(transaction) = database.transaction() else {
-                continue;
-            };
-            let migrated = transaction.query_row(
-                "SELECT EXISTS (SELECT 1 FROM migration WHERE id = ?1)",
-                [LEGACY_CREDENTIAL_MIGRATION],
-                |row| row.get::<_, bool>(0),
-            );
-            if !matches!(migrated, Ok(true)) {
-                continue;
+        let database = self
+            .database_file()?
+            .and_then(|path| open_read_only(&path).ok());
+        if let Some(mut database) = database {
+            if let Ok(transaction) = database.transaction() {
+                let migrated = transaction.query_row(
+                    "SELECT EXISTS (SELECT 1 FROM migration WHERE id = ?1)",
+                    [LEGACY_CREDENTIAL_MIGRATION],
+                    |row| row.get::<_, bool>(0),
+                );
+                if matches!(migrated, Ok(true)) {
+                    return transaction
+                        .query_row(
+                            "SELECT trim(json_extract(value, '$.key')) FROM credential
+                             WHERE integration_id = 'opencode-go' AND (active IS NULL OR active = 1)
+                               AND json_extract(value, '$.type') = 'key'
+                               AND json_type(value, '$.key') = 'text'
+                               AND trim(json_extract(value, '$.key')) <> ''
+                             ORDER BY active DESC, time_updated DESC, id DESC LIMIT 1",
+                            [],
+                            |row| row.get::<_, String>(0).map(Zeroizing::new),
+                        )
+                        .optional()
+                        .map_err(|_| OpenCodeError::CredentialsUnreadable);
+                }
             }
-            imported = true;
-            let key = transaction
-                .query_row(
-                    "SELECT trim(json_extract(value, '$.key')) FROM credential
-                     WHERE integration_id = 'opencode-go' AND (active IS NULL OR active = 1)
-                       AND json_extract(value, '$.type') = 'key'
-                       AND json_type(value, '$.key') = 'text'
-                       AND trim(json_extract(value, '$.key')) <> ''
-                     ORDER BY active DESC, time_updated DESC, id DESC LIMIT 1",
-                    [],
-                    |row| row.get::<_, String>(0).map(Zeroizing::new),
-                )
-                .optional()
-                .map_err(|_| OpenCodeError::CredentialsUnreadable)?;
-            if key.is_some() {
-                return Ok(key);
-            }
-        }
-        if imported {
-            return Ok(None);
         }
         self.legacy_go_api_key()
     }
@@ -303,8 +293,8 @@ mod tests {
 
         let paths = OpenCodePaths::for_data_directory(directory.path().to_path_buf());
         assert_eq!(
-            paths.database_files().unwrap(),
-            [directory.path().join("opencode.db")]
+            paths.database_file().unwrap(),
+            Some(directory.path().join("opencode.db"))
         );
     }
 
@@ -353,8 +343,8 @@ mod tests {
         );
 
         assert_eq!(
-            paths.database_files().unwrap(),
-            [directory.path().join("custom.db")]
+            paths.database_file().unwrap(),
+            Some(directory.path().join("custom.db"))
         );
         assert_eq!(paths.go_api_key().unwrap().unwrap().as_str(), "custom-key");
     }
@@ -364,16 +354,16 @@ mod tests {
         let directory = tempdir().unwrap();
         assert!(
             OpenCodePaths::for_data_directory(directory.path().join("missing"))
-                .database_files()
+                .database_file()
                 .unwrap()
-                .is_empty()
+                .is_none()
         );
 
         let file = directory.path().join("not-a-directory");
         fs::write(&file, "").unwrap();
         assert_eq!(
             OpenCodePaths::for_data_directory(file)
-                .database_files()
+                .database_file()
                 .unwrap_err(),
             OpenCodeError::DataDirectoryUnreadable
         );

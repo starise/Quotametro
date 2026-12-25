@@ -1,3 +1,5 @@
+import type { AppScreen } from './windowController';
+
 export const PANEL_MIN_HEIGHT = 240;
 export const PANEL_SCREEN_FRACTION = 0.85;
 
@@ -16,7 +18,7 @@ export function panelTargetHeight(idealHeight: number, workAreaHeight: number) {
 }
 
 export function screenPanelHeight(
-  screen: 'dashboard' | 'customize' | 'settings' | `provider:${string}`,
+  screen: AppScreen,
   contentTarget: number,
   dashboardHeight: number,
 ) {

@@ -19,15 +19,11 @@ const REFRESH_BUFFER_MINUTES: i64 = 5;
 #[serde(default)]
 pub struct GrokAuthEntry {
     pub key: Option<String>,
-    #[serde(rename = "refresh_token")]
     pub refresh_token: Option<String>,
     pub refresh: Option<String>,
-    #[serde(rename = "id_token")]
     pub id_token: Option<String>,
-    #[serde(rename = "expires_at")]
     pub expires_at: Option<String>,
     pub expires: Option<String>,
-    #[serde(rename = "oidc_client_id")]
     pub oidc_client_id: Option<String>,
 }
 

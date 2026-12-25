@@ -278,7 +278,6 @@ export interface SettingsViewState {
   settingsRevision: number;
   accountRevision: number;
   renamableProviderIds: string[];
-  notificationPermission: 'granted' | 'denied' | 'prompt' | 'unavailable';
   integrationError: string | null;
   trayAvailable: boolean;
   platformSummary: string | null;

@@ -32,7 +32,6 @@ svgtypes = "0.16"
 tauri = { version = "~2.13.0", features = ["image-png", "tray-icon"] }
 tauri-plugin-autostart = "2.5.1"
 tauri-plugin-global-shortcut = "2.3.2"
-tauri-plugin-notification = "2.3.3"
 tauri-plugin-opener = "2"
 tauri-plugin-positioner = { version = "2", features = ["tray-icon"] }
 tauri-plugin-updater = "2.10.1"

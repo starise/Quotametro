@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { horizontalPageTransition, shouldSlideBetweenScreens } from './pageTransition';
+import { horizontalPageTransition } from './pageTransition';
 
 describe('page transition', () => {
   const linear = (value: number) => value;
@@ -38,14 +38,5 @@ describe('page transition', () => {
       easing: linear,
     });
     expect(transition.css?.(0, 1)).toContain('translate3d(-292px, 0, 0)');
-  });
-
-  it('slides every navigation inside the stable user-sized panel', () => {
-    expect(shouldSlideBetweenScreens('dashboard', 'settings')).toBe(true);
-    expect(shouldSlideBetweenScreens('settings', 'dashboard')).toBe(true);
-    expect(shouldSlideBetweenScreens('dashboard', 'customize')).toBe(true);
-    expect(shouldSlideBetweenScreens('customize', 'provider:codex')).toBe(true);
-    expect(shouldSlideBetweenScreens('provider:codex', 'dashboard')).toBe(true);
-    expect(shouldSlideBetweenScreens('dashboard', 'dashboard')).toBe(false);
   });
 });

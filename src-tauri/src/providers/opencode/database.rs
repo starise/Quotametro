@@ -26,14 +26,10 @@ const V2_USAGE_TYPES: &str = "('assistant','compaction')";
 const V1_MIGRATION_COMPLETED: &str = "EXISTS(SELECT 1 FROM kv \
     WHERE key = 'migration.v1-v2' AND json_valid(value) \
       AND json_extract(value,'$.phase') = 'completed')";
-#[derive(Debug, Default)]
-pub(crate) struct DatabaseUsage {
-    pub(crate) records: Vec<UsageRecord>,
-}
 
 pub(crate) enum DatabaseRead {
     Missing,
-    Usable(DatabaseUsage),
+    Usable(Vec<UsageRecord>),
 }
 
 pub(crate) fn read_database(
@@ -72,7 +68,7 @@ pub(crate) fn read_database(
             records.push(message.into_usage(message_parts, pricing));
         }
     }
-    Ok(DatabaseRead::Usable(DatabaseUsage { records }))
+    Ok(DatabaseRead::Usable(records))
 }
 
 pub(crate) fn has_hosted_usage(path: &Path) -> Result<bool, ()> {

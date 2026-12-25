@@ -12,12 +12,10 @@
     onUsageState,
     openProviderLink as openProviderLinkCommand,
     openLogFolder as openSystemLogFolder,
-    openNotificationSettings as openSystemNotificationSettings,
     type PanelResizeEdge,
     quitApplication,
     refreshProviderUsage,
     refreshUsage,
-    requestNotificationPermission,
     resetAllSettings as resetAllSettingsCommand,
     resetCustomization as resetCustomizationCommand,
     resetProviderCustomization as resetProviderCustomizationCommand,
@@ -31,7 +29,7 @@
   import { createListenerRegistry } from './lib/listenerRegistry';
   import { emptyProviderCatalog, ProviderCatalogIndex } from './lib/metrics';
   import { sharedMotion } from './lib/motion';
-  import { horizontalPageTransition, shouldSlideBetweenScreens } from './lib/pageTransition';
+  import { horizontalPageTransition } from './lib/pageTransition';
   import { PanelHeightController } from './lib/panelHeightController.svelte';
   import { PANEL_MIN_HEIGHT, panelMaximumHeight } from './lib/panelSizing';
   import { desktopPlatform, shortcutLabels } from './lib/platform';
@@ -64,7 +62,6 @@
   let automaticUpdatesReady = $state(false);
   let systemReducedMotion = $state(false);
   let slideDirection = $state(1);
-  let slidePageTransition = $state(true);
   let customizationHistory = $state<AppSettings[]>([]);
   let customizationGestureStart: AppSettings | null = null;
   let reordering = $state(false);
@@ -178,7 +175,6 @@
   }
   function navigate(next: Screen) {
     if (next === screen) return;
-    slidePageTransition = shouldSlideBetweenScreens(screen, next);
     slideDirection = screenRank(next) >= screenRank(screen) ? 1 : -1;
     screen = next;
   }
@@ -542,22 +538,6 @@
       .startDragging()
       .catch(() => (settingsError = 'Quotametro window could not be moved.'));
   }
-  async function requestNotifications() {
-    if (!settingsState) return;
-    try {
-      const permissionState = await requestNotificationPermission();
-      settingsController.acceptExternalState(permissionState);
-    } catch {
-      settingsError = 'Notification permission could not be requested.';
-    }
-  }
-  async function openNotificationSettings() {
-    try {
-      await openSystemNotificationSettings();
-    } catch {
-      settingsError = 'Notification settings could not be opened on this system.';
-    }
-  }
   async function checkForUpdates(manual = false) {
     if (!settingsState) return;
     await updates.check(
@@ -767,7 +747,7 @@
           data-tooltip="Back"
           data-tooltip-align="left"
         >
-          <Icon name="back" size={16} strokeWidth={2.2} />
+          <Icon name="chevron-left" size={16} strokeWidth={2.2} />
         </button>
         <h1>{topBarTitle()}</h1>
         {#if screen === 'customize'}
@@ -807,11 +787,11 @@
             data-screen={screen}
             in:horizontalPageTransition={{
               direction: slideDirection,
-              ...sharedMotion(reducedMotion || !slidePageTransition),
+              ...sharedMotion(reducedMotion),
             }}
             out:horizontalPageTransition={{
               direction: -slideDirection,
-              ...sharedMotion(reducedMotion || !slidePageTransition),
+              ...sharedMotion(reducedMotion),
             }}
           >
             {#if screen === 'dashboard'}
@@ -848,8 +828,6 @@
                 panelHeightMode={panelHeight.mode}
                 onChange={saveSettings}
                 onPanelHeightModeChange={(mode) => void panelHeight.changeMode(mode)}
-                onRequestNotifications={requestNotifications}
-                onOpenNotificationSettings={openNotificationSettings}
                 updateError={updates.error}
                 checkingUpdate={updates.checking}
                 onCheckForUpdates={() => void checkForUpdates(true)}

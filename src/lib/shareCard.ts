@@ -483,7 +483,6 @@ function drawShareRow(
   context.fillStyle = palette.text;
   context.font = '600 12px system-ui';
   fitText(context, row.label, left, baseline, 112);
-  context.fillStyle = palette.text;
   context.font = '12px system-ui';
   context.textAlign = 'right';
   fitTextRight(context, row.value, right, baseline, 178);
@@ -550,7 +549,6 @@ function drawPeriodSwitcher(
     palette.tray,
   );
 
-  context.font = `${TOTAL_SPEND_GEOMETRY.periodFontSize}px system-ui`;
   context.textAlign = 'center';
   TOTAL_SPEND_PERIOD_LABELS.forEach((label, index) => {
     context.fillStyle = index === selectedIndex ? palette.text : palette.secondary;

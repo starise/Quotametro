@@ -248,7 +248,7 @@ fn load_candidates_with_environment(
         let path = credential_path(scope);
         fs::read(&path)
             .ok()
-            .and_then(|bytes| parse_candidate(&bytes, CredentialSource::File(path), false))
+            .and_then(|bytes| parse_candidate(&bytes, CredentialSource::File(path)))
     };
     let load_keychain = || {
         let mut candidate = None;
@@ -256,11 +256,9 @@ fn load_candidates_with_environment(
             let Ok(Some(bytes)) = read_generic_password(&service, &account) else {
                 continue;
             };
-            if let Some(credential) = parse_candidate(
-                &bytes,
-                CredentialSource::Keychain { service, account },
-                false,
-            ) {
+            if let Some(credential) =
+                parse_candidate(&bytes, CredentialSource::Keychain { service, account })
+            {
                 candidate = Some(credential);
                 break;
             }
@@ -349,11 +347,7 @@ fn validate_http_url(value: &str) -> Result<(), ClaudeError> {
     Ok(())
 }
 
-fn parse_candidate(
-    bytes: &[u8],
-    source: CredentialSource,
-    inference_only: bool,
-) -> Option<ClaudeCredential> {
+fn parse_candidate(bytes: &[u8], source: CredentialSource) -> Option<ClaudeCredential> {
     let oauth = parse_credentials(bytes)?.claude_ai_oauth?;
     oauth
         .access_token
@@ -363,7 +357,7 @@ fn parse_candidate(
     Some(ClaudeCredential {
         oauth,
         source,
-        inference_only,
+        inference_only: false,
     })
 }
 

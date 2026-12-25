@@ -1,24 +1,18 @@
-use std::{
-    collections::HashMap,
-    fs,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::HashMap, fs, path::Path, sync::Arc, time::Duration};
 
 use chrono::{TimeZone, Utc};
 use rusqlite::{params, Connection};
 use tempfile::tempdir;
 
 use crate::{
-    models::{MetricSection, ProviderErrorKind},
+    models::{MetricSection, ProviderErrorKind, UsageHistory},
     pricing::{ModelPricing, ModelRates, PricingCatalog, PricingStore, PricingSupplement},
     providers::UsageProvider,
 };
 
 use super::{
     client::OpenCodeClient, database::has_hosted_usage, definition, paths::OpenCodePaths,
-    scanner::OpenCodeUsageScanner, OpenCodeError, OpenCodeProvider,
+    scanner::scan_database, OpenCodeError, OpenCodeProvider,
 };
 
 fn now() -> chrono::DateTime<Utc> {
@@ -144,11 +138,8 @@ fn exact_message(provider: &str, model: &str, cost: f64, input: u64, output: u64
     .to_string()
 }
 
-fn scan(paths: Vec<PathBuf>) -> super::scanner::OpenCodeUsageScan {
-    OpenCodeUsageScanner::for_paths(paths.clone())
-        .scan_paths(paths, now(), &pricing())
-        .unwrap()
-        .unwrap()
+fn scan(path: &Path) -> UsageHistory {
+    scan_database(path, now(), &pricing()).unwrap().unwrap()
 }
 
 #[test]
@@ -183,45 +174,6 @@ fn definition_exposes_the_complete_metric_contract() {
         .iter()
         .all(|metric| !metric.default_pinned));
     assert!(definition.metrics[0].source.session_window());
-}
-
-#[test]
-fn multiple_databases_are_merged_and_duplicate_messages_count_once() {
-    let directory = tempdir().unwrap();
-    let first_path = directory.path().join("opencode.db");
-    let second_path = directory.path().join("opencode-next.db");
-    let first = create_database(&first_path, false);
-    insert_message(
-        &first,
-        "session-1",
-        "message-shared",
-        timestamp(),
-        &exact_message("opencode-go", "priced-model", 1.0, 100, 0),
-    );
-    drop(first);
-
-    let second = create_database(&second_path, false);
-    insert_message(
-        &second,
-        "session-1",
-        "message-shared",
-        timestamp(),
-        &exact_message("opencode-go", "priced-model", 2.0, 200, 0),
-    );
-    insert_message(
-        &second,
-        "session-2",
-        "message-unique",
-        timestamp() + 1_000,
-        &exact_message("opencode", "priced-model", 3.0, 300, 0),
-    );
-    drop(second);
-
-    let result = scan(vec![first_path, second_path]);
-    let today = result.usage.today.unwrap();
-    assert_eq!(today.tokens, 500);
-    assert_eq!(today.estimated_cost_usd, Some(5.0));
-    assert!(!today.cost_estimated);
 }
 
 #[test]
@@ -262,7 +214,7 @@ fn message_totals_win_over_step_parts_without_double_counting() {
         .unwrap();
     drop(connection);
 
-    let today = scan(vec![path]).usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.tokens, 150);
     assert_eq!(today.estimated_cost_usd, Some(3.0));
 }
@@ -306,7 +258,7 @@ fn step_parts_fill_missing_message_totals_exactly() {
     }
     drop(connection);
 
-    let today = scan(vec![path]).usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.tokens, 300);
     assert_eq!(today.estimated_cost_usd, Some(4.0));
     assert!(!today.cost_estimated);
@@ -356,8 +308,7 @@ fn epoch_second_rows_and_invalid_message_cost_fall_back_to_valid_parts() {
     drop(connection);
 
     assert!(has_hosted_usage(&path).unwrap());
-    let result = scan(vec![path]);
-    let today = result.usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.tokens, 125);
     assert_eq!(today.estimated_cost_usd, Some(1.5));
     assert!(!today.cost_estimated);
@@ -388,7 +339,7 @@ fn missing_stored_cost_uses_pricing_and_marks_the_period_estimated() {
     );
     drop(connection);
 
-    let today = scan(vec![path]).usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.estimated_cost_usd, Some(1.0));
     assert!(today.cost_estimated);
 }
@@ -406,7 +357,7 @@ fn exact_zero_cost_is_usage_but_unknown_cost_stays_visible_as_incomplete() {
         &exact_message("opencode", "priced-model", 0.0, 100, 0),
     );
     drop(exact);
-    let exact_usage = scan(vec![exact_path]).usage;
+    let exact_usage = scan(&exact_path);
     assert_eq!(
         exact_usage.today.as_ref().unwrap().estimated_cost_usd,
         Some(0.0)
@@ -428,7 +379,7 @@ fn exact_zero_cost_is_usage_but_unknown_cost_stays_visible_as_incomplete() {
         }"#,
     );
     drop(unknown);
-    let unknown_usage = scan(vec![unknown_path]).usage;
+    let unknown_usage = scan(&unknown_path);
     let today = unknown_usage.today.unwrap();
     assert_eq!(today.tokens, 60);
     assert_eq!(today.estimated_cost_usd, None);
@@ -465,7 +416,7 @@ fn data_only_message_schema_is_supported_and_orphans_are_ignored_when_sessions_e
         )
         .unwrap();
     drop(variant);
-    assert_eq!(scan(vec![variant_path]).usage.today.unwrap().tokens, 15);
+    assert_eq!(scan(&variant_path).today.unwrap().tokens, 15);
 
     let orphan_path = directory.path().join("opencode-orphan.db");
     let orphan = create_database(&orphan_path, false);
@@ -482,7 +433,7 @@ fn data_only_message_schema_is_supported_and_orphans_are_ignored_when_sessions_e
         )
         .unwrap();
     drop(orphan);
-    assert!(scan(vec![orphan_path]).usage.daily.is_empty());
+    assert!(scan(&orphan_path).daily.is_empty());
 }
 
 // Mirrors the v2 tables in OpenCode's packages/core/src/session/sql.ts.
@@ -624,7 +575,7 @@ fn v2_only_database_reads_assistant_and_compaction_usage() {
     drop(connection);
 
     assert!(has_hosted_usage(&path).unwrap());
-    let today = scan(vec![path]).usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.tokens, 200);
     assert_eq!(today.estimated_cost_usd, Some(2.0));
     assert!(!today.cost_estimated);
@@ -678,7 +629,7 @@ fn migrated_database_prefers_v2_rows_without_double_counting() {
         &exact_message("opencode", "priced-model", 3.0, 300, 0),
     );
 
-    let today = scan(vec![path.clone()]).usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.tokens, 925);
     assert_eq!(today.estimated_cost_usd, Some(9.25));
 
@@ -696,52 +647,37 @@ fn migrated_database_prefers_v2_rows_without_double_counting() {
         .unwrap();
     drop(connection);
 
-    let today = scan(vec![path]).usage.today.unwrap();
+    let today = scan(&path).today.unwrap();
     assert_eq!(today.tokens, 625);
     assert_eq!(today.estimated_cost_usd, Some(6.25));
 }
 
 #[test]
-fn corrupt_missing_and_schema_drift_databases_do_not_blank_a_usable_source() {
+fn an_unreadable_database_returns_a_safe_typed_error() {
     let directory = tempdir().unwrap();
-    let good_path = directory.path().join("opencode.db");
-    let good = create_database(&good_path, false);
-    insert_message(
-        &good,
-        "session",
-        "message",
-        timestamp(),
-        &exact_message("opencode", "priced-model", 1.0, 100, 0),
-    );
-    drop(good);
+    let path = directory.path().join("opencode.db");
+    fs::write(&path, b"private-content-not-a-database").unwrap();
+    let error = scan_database(&path, now(), &pricing()).unwrap_err();
+    assert_eq!(error, OpenCodeError::DatabaseUnreadable);
+    assert!(!error.to_string().contains(path.to_string_lossy().as_ref()));
+    assert!(!error.to_string().contains("private-content"));
+}
 
-    let corrupt_path = directory.path().join("opencode-corrupt.db");
-    fs::write(&corrupt_path, b"not a database").unwrap();
-    let drift_path = directory.path().join("opencode-drift.db");
-    let drift = Connection::open(&drift_path).unwrap();
+#[test]
+fn a_database_with_a_drifted_schema_is_unreadable_and_a_missing_one_is_absent() {
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("opencode.db");
+    assert!(scan_database(&path, now(), &pricing()).unwrap().is_none());
+
+    let drift = Connection::open(&path).unwrap();
     drift
         .execute("CREATE TABLE message (unexpected TEXT)", [])
         .unwrap();
     drop(drift);
-    let missing_path = directory.path().join("opencode-missing.db");
-
-    let result = scan(vec![corrupt_path, drift_path, missing_path, good_path]);
-    assert_eq!(result.usage.today.unwrap().estimated_cost_usd, Some(1.0));
-    assert_eq!(result.warnings.len(), 1);
-    assert!(!result.warnings[0].contains(directory.path().to_string_lossy().as_ref()));
-}
-
-#[test]
-fn all_present_unusable_databases_return_a_safe_typed_error() {
-    let directory = tempdir().unwrap();
-    let path = directory.path().join("opencode.db");
-    fs::write(&path, b"private-content-not-a-database").unwrap();
-    let error = OpenCodeUsageScanner::for_paths(vec![path.clone()])
-        .scan_paths(vec![path.clone()], now(), &pricing())
-        .unwrap_err();
-    assert_eq!(error, OpenCodeError::DatabaseUnreadable);
-    assert!(!error.to_string().contains(path.to_string_lossy().as_ref()));
-    assert!(!error.to_string().contains("private-content"));
+    assert_eq!(
+        scan_database(&path, now(), &pricing()).unwrap_err(),
+        OpenCodeError::DatabaseUnreadable
+    );
 }
 
 #[test]
