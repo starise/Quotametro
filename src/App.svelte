@@ -1590,7 +1590,8 @@
       background: var(--button-hover);
     }
 
-    .options-menu button:hover {
+    .options-menu button:hover,
+    .share-menu > summary:hover {
       background: var(--button-hover);
     }
 
