@@ -445,7 +445,14 @@
   />
 {/if}
 
-{#each dashboardProviders as { provider, state, snapshot, alwaysMetrics, demandMetrics, links } (provider.id)}
+{#each dashboardProviders as {
+  provider,
+  state,
+  snapshot,
+  alwaysMetrics,
+  demandMetrics,
+  links,
+} (provider.id)}
   <div
     class="provider-reorder-shell"
     class:provider-reorder-shell--content-morph={demandMorphing}
