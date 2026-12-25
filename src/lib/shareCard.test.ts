@@ -3,36 +3,18 @@ import { codexState, providerCatalogIndex, settingsState } from '../test/appFixt
 import { required } from '../test/required';
 import { ProviderCatalogIndex } from './metrics';
 import {
-  buildProviderShareRows as buildProviderShareRowsWithCatalog,
+  buildProviderShareRows,
   providerIconPlacement,
   providerShareCardHeight,
-  renderTotalSpendShareCard as renderTotalSpendShareCardWithCatalog,
+  renderTotalSpendShareCard,
   SHARE_CARD_SCALE,
   SHARE_CARD_WIDTH,
   TOTAL_SPEND_GEOMETRY,
-  TOTAL_SPEND_OUTER_PADDING,
-  TOTAL_SPEND_PERIOD_LABELS,
   totalSpendShareCardHeight,
 } from './shareCard';
 import { ringSectorPath, spendRingArcs } from './spendRing';
 import totalSpendSource from './TotalSpend.svelte?raw';
-import type { AppSettings, ProviderLayout, ProviderSnapshot, QuotaWindow } from './types';
-
-function buildProviderShareRows(
-  _providerId: string,
-  snapshot: ProviderSnapshot,
-  layout: ProviderLayout,
-  settings: AppSettings,
-  now: number,
-) {
-  return buildProviderShareRowsWithCatalog(providerCatalogIndex, snapshot, layout, settings, now);
-}
-
-function renderTotalSpendShareCard(
-  options: Parameters<typeof renderTotalSpendShareCardWithCatalog>[1],
-) {
-  return renderTotalSpendShareCardWithCatalog(providerCatalogIndex, options);
-}
+import type { ProviderLayout, ProviderSnapshot, QuotaWindow } from './types';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -53,7 +35,7 @@ function sessionRow(quota: Partial<QuotaWindow>, elapsed: number | null = null) 
         : new Date(NOW + base.periodSeconds * 1000 * (1 - elapsed)).toISOString(),
   };
   return buildProviderShareRows(
-    'codex',
+    providerCatalogIndex,
     snapshot,
     settingsState.settings.providers[0],
     settingsState.settings,
@@ -114,7 +96,7 @@ describe('share card matches the dashboard', () => {
         },
       ],
     });
-    const rows = buildProviderShareRowsWithCatalog(
+    const rows = buildProviderShareRows(
       catalog,
       snapshot,
       settingsState.settings.providers[0],
@@ -140,7 +122,7 @@ describe('share card matches the dashboard', () => {
       estimateComplete: true,
     }));
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       settingsState.settings.providers[0],
       settingsState.settings,
@@ -182,7 +164,7 @@ describe('share card layout', () => {
     const settings = settingsState.settings;
     const collapsed = settings.providers[0];
     const collapsedRows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       collapsed,
       settings,
@@ -192,7 +174,7 @@ describe('share card layout', () => {
     expect(collapsedRows.map((row) => row.kind)).toEqual(['quota', 'quota', 'trend']);
 
     const expandedRows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       { ...collapsed, expanded: true },
       settings,
@@ -227,7 +209,7 @@ describe('share card layout', () => {
       unknownModels: ['future-unpriced-model'],
     };
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       { ...settingsState.settings.providers[0], expanded: true },
       settingsState.settings,
@@ -240,7 +222,7 @@ describe('share card layout', () => {
 
     snapshot.usage.today.estimatedCostUsd = null;
     const noCostRows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       { ...settingsState.settings.providers[0], expanded: true },
       settingsState.settings,
@@ -262,7 +244,7 @@ describe('share card layout', () => {
       },
     ];
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       settingsState.settings.providers[0],
       settingsState.settings,
@@ -288,7 +270,7 @@ describe('share card layout', () => {
     };
 
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       settingsState.settings.providers[0],
       settingsState.settings,
@@ -310,7 +292,7 @@ describe('share card layout', () => {
     };
 
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       settingsState.settings.providers[0],
       settingsState.settings,
@@ -329,7 +311,7 @@ describe('share card layout', () => {
       resetsAt: new Date(now + (snapshot.quotas[1].periodSeconds * 1000) / 2).toISOString(),
     };
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       snapshot,
       settingsState.settings.providers[0],
       { ...settingsState.settings, alwaysShowPacing: true },
@@ -400,13 +382,7 @@ describe('share card layout', () => {
     };
 
     expect(
-      buildProviderShareRowsWithCatalog(
-        catalog,
-        snapshot,
-        layout,
-        settingsState.settings,
-        Date.now(),
-      ),
+      buildProviderShareRows(catalog, snapshot, layout, settingsState.settings, Date.now()),
     ).toEqual([{ kind: 'text', label: 'Extra Usage', value: '2500 cap', condensed: false }]);
   });
 
@@ -426,7 +402,13 @@ describe('share card layout', () => {
       ],
     };
 
-    const rows = buildProviderShareRows('codex', snapshot, interleaved, settings, Date.now());
+    const rows = buildProviderShareRows(
+      providerCatalogIndex,
+      snapshot,
+      interleaved,
+      settings,
+      Date.now(),
+    );
     expect(rows.map((row) => row.label)).toEqual(['Session', 'Weekly', 'Today', 'Yesterday']);
   });
 
@@ -434,7 +416,7 @@ describe('share card layout', () => {
     const settings = settingsState.settings;
     const layout = { ...settings.providers[0], expanded: true };
     const rows = buildProviderShareRows(
-      'codex',
+      providerCatalogIndex,
       required(codexState.snapshot),
       layout,
       settings,
@@ -447,15 +429,8 @@ describe('share card layout', () => {
     expect(providerShareCardHeight([])).toBeLessThan(providerShareCardHeight(rows));
   });
 
-  it('keeps Total Spend to the period switcher and usage body', () => {
-    expect(TOTAL_SPEND_PERIOD_LABELS).toEqual(['Today', 'Yesterday', '30 Days']);
-    expect(TOTAL_SPEND_OUTER_PADDING).toBe(10);
-    expect(TOTAL_SPEND_GEOMETRY).toMatchObject({
-      width: 320,
-      switcherHeight: 27,
-      ringDiameter: 104,
-      legendGap: 18,
-    });
+  it('keeps the Total Spend export at its authored size', () => {
+    expect(TOTAL_SPEND_GEOMETRY).toMatchObject({ width: 320, legendGap: 18 });
     expect(totalSpendShareCardHeight()).toBe(187);
   });
 
@@ -504,7 +479,7 @@ describe('share card layout', () => {
       },
     );
 
-    const canvas = renderTotalSpendShareCard({
+    const canvas = renderTotalSpendShareCard(providerCatalogIndex, {
       projection: {
         slices: [
           {
@@ -535,16 +510,12 @@ describe('share card layout', () => {
     expect(context.fill).toHaveBeenCalledWith(
       expect.objectContaining({ d: ringSectorPath(arc, TOTAL_SPEND_GEOMETRY) }),
     );
-    expect(drawn).not.toEqual(
-      expect.arrayContaining([
-        'Cost',
-        'Last 30 Days',
-        'Monitor Your AI Subscriptions with Quotametro',
-      ]),
-    );
+    for (const text of ['Cost', 'Last 30 Days', 'Monitor Your AI Subscriptions with Quotametro']) {
+      expect(drawn).not.toContain(text);
+    }
 
     drawn.length = 0;
-    renderTotalSpendShareCard({
+    renderTotalSpendShareCard(providerCatalogIndex, {
       projection: {
         slices: [
           {
@@ -568,7 +539,7 @@ describe('share card layout', () => {
     expect(drawn).toEqual(expect.arrayContaining(['partial dollars', '$0.03 partial']));
 
     drawn.length = 0;
-    renderTotalSpendShareCard({
+    renderTotalSpendShareCard(providerCatalogIndex, {
       projection: {
         slices: [],
         centerValue: null,

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { providerCatalogIndex } from '../test/appFixtures';
+import { providerCatalogIndex, settingsState } from '../test/appFixtures';
 import { required } from '../test/required';
 import CustomizeProviderDetail from './CustomizeProviderDetail.svelte';
 import CustomizeProviderList from './CustomizeProviderList.svelte';
@@ -9,29 +9,7 @@ import type { AppSettings } from './types';
 afterEach(cleanup);
 
 const settings: AppSettings = {
-  schemaVersion: 7,
-  providerNames: {},
-  knownProviderIds: ['codex', 'claude', 'antigravity'],
-  showTotalSpend: false,
-  theme: 'system',
-  density: 'default',
-  reduceAnimations: false,
-  windowMode: 'popup',
-  menuBarStyle: 'text',
-  usageDisplay: 'left',
-  resetDisplay: 'countdown',
-  timeFormat: 'system',
-  alwaysShowPacing: false,
-  launchAtLogin: false,
-  autoCheckUpdates: true,
-  dismissedUpdateVersion: null,
-  lastUpdateCheckAt: null,
-  globalShortcut: null,
-  logLevel: 'info',
-  notifications: { almostOut: false, cuttingItClose: false, willRunOut: false },
-  totalSpendMetric: 'cost',
-  totalSpendPeriod: 'today',
-  detectionNoticeDismissed: true,
+  ...settingsState.settings,
   providers: [
     {
       id: 'codex',

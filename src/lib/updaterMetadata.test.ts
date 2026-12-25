@@ -173,7 +173,7 @@ describe('release updater metadata', () => {
     const releaseWithMacSignatureOnly = {
       ...release,
       assets: release.assets.filter(
-        (asset) => !asset.name.endsWith('.app.tar.gz') && !asset.name.endsWith('.universal.dmg'),
+        (asset) => !asset.name.endsWith('.app.tar.gz') && !asset.name.endsWith('_universal.dmg'),
       ),
     };
 
