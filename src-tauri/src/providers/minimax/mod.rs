@@ -1,15 +1,13 @@
 mod client;
 mod mapper;
 
-use std::sync::Arc;
-
 use chrono::Utc;
 use reqwest::StatusCode;
 use thiserror::Error;
 
 use crate::models::{
-    ApiKeyStatus, MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind,
-    ProviderLink, ProviderSnapshot, UsageHistory,
+    MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind, ProviderLink,
+    ProviderSnapshot, UsageHistory,
 };
 
 use self::{
@@ -84,7 +82,6 @@ impl From<MiniMaxError> for ProviderError {
             }
             MiniMaxError::ConnectionFailed => ProviderErrorKind::Network,
             MiniMaxError::RequestFailed(429) => ProviderErrorKind::RateLimited,
-            MiniMaxError::RequestFailed(401 | 403) => ProviderErrorKind::Authentication,
             MiniMaxError::NoTokenPlan => ProviderErrorKind::Permission,
             MiniMaxError::RequestFailed(_) | MiniMaxError::InvalidResponse => {
                 ProviderErrorKind::InvalidResponse
@@ -97,23 +94,20 @@ impl From<MiniMaxError> for ProviderError {
 
 pub struct MiniMaxProvider {
     auth: ApiKeyStore,
-    client: Arc<MiniMaxClient>,
+    client: MiniMaxClient,
 }
 
 impl MiniMaxProvider {
     pub fn new() -> Result<Self, ProviderError> {
         Ok(Self {
             auth: ApiKeyStore::new_with_sources("minimax", ENVIRONMENT_NAMES, CONFIG_PATHS),
-            client: Arc::new(MiniMaxClient::new().map_err(ProviderError::from)?),
+            client: MiniMaxClient::new().map_err(ProviderError::from)?,
         })
     }
 
     #[cfg(test)]
     fn with_dependencies(auth: ApiKeyStore, client: MiniMaxClient) -> Self {
-        Self {
-            auth,
-            client: Arc::new(client),
-        }
+        Self { auth, client }
     }
 
     fn refresh_snapshot(&self, api_key: &str) -> Result<ProviderSnapshot, ProviderError> {
@@ -151,30 +145,8 @@ impl UsageProvider for MiniMaxProvider {
         self.refresh_snapshot(api_key.as_str())
     }
 
-    fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        Some(
-            self.auth
-                .status()
-                .map_err(|_| ProviderError::from(MiniMaxError::CredentialStorage)),
-        )
-    }
-
-    fn supports_api_key_configuration(&self) -> bool {
-        true
-    }
-
-    fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
-        self.auth.save(value).map_err(|_| {
-            crate::app_warn!("auth:minimax", "system credential store write failed");
-            ProviderError::from(MiniMaxError::CredentialStorage)
-        })
-    }
-
-    fn delete_api_key(&self) -> Result<(), ProviderError> {
-        self.auth.delete().map_err(|_| {
-            crate::app_warn!("auth:minimax", "system credential store delete failed");
-            ProviderError::from(MiniMaxError::CredentialStorage)
-        })
+    fn api_key(&self) -> Option<(&ApiKeyStore, ProviderError)> {
+        Some((&self.auth, MiniMaxError::CredentialStorage.into()))
     }
 }
 
@@ -196,62 +168,20 @@ fn required_response(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::HashMap,
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
+    use std::time::Duration;
 
     use crate::{
         models::ProviderErrorKind,
-        providers::{api_key::*, test_http, UsageProvider},
+        providers::{
+            api_key::{test_support::memory_store, ApiKeyStore},
+            test_http, UsageProvider,
+        },
     };
 
     use super::{client::MiniMaxClient, definition, MiniMaxProvider};
 
-    #[derive(Default)]
-    struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
-
-    impl SecretBackend for MemorySecrets {
-        fn read(&self, account: &str) -> Result<Option<SecretBytes>, String> {
-            Ok(self
-                .0
-                .lock()
-                .unwrap()
-                .get(account)
-                .cloned()
-                .map(SecretBytes::new))
-        }
-        fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
-            self.0
-                .lock()
-                .unwrap()
-                .insert(account.to_owned(), value.to_vec());
-            Ok(())
-        }
-        fn delete(&self, account: &str) -> Result<(), String> {
-            self.0.lock().unwrap().remove(account);
-            Ok(())
-        }
-    }
-
-    struct Environment(HashMap<String, String>);
-    impl EnvironmentReader for Environment {
-        fn value(&self, name: &str) -> Option<String> {
-            self.0.get(name).cloned()
-        }
-    }
-
     fn auth(key: Option<&str>) -> ApiKeyStore {
-        ApiKeyStore::with_backends(
-            "minimax",
-            "MINIMAX_API_KEY",
-            Arc::new(MemorySecrets::default()),
-            Arc::new(Environment(
-                key.map(|value| HashMap::from([("MINIMAX_API_KEY".into(), value.into())]))
-                    .unwrap_or_default(),
-            )),
-        )
+        memory_store("minimax", "MINIMAX_API_KEY", key)
     }
 
     const REMAINS_BODY: &str = r#"{"model_remains":[{

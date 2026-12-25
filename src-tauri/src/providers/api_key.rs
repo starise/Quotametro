@@ -213,6 +213,13 @@ impl ApiKeyStore {
         self.secrets.delete(&self.provider_id)
     }
 
+    pub(super) fn warn_failure(&self, operation: &str) {
+        crate::app_warn!(
+            &format!("auth:{}", self.provider_id),
+            "system credential store {operation} failed"
+        );
+    }
+
     fn saved_key(&self) -> Result<Option<SecretString>, String> {
         let Some(value) = self.secrets.read(&self.provider_id)? else {
             return Ok(None);
@@ -282,18 +289,16 @@ fn non_empty(value: String) -> Option<SecretString> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod test_support {
     use std::{
         collections::HashMap,
         sync::{Arc, Mutex},
     };
 
-    use crate::models::ApiKeyStatus;
-
-    use super::{ApiKeyStore, ConfigFileReader, EnvironmentReader, SecretBackend, SecretBytes};
+    use super::{ApiKeyStore, EnvironmentReader, SecretBackend, SecretBytes};
 
     #[derive(Default)]
-    struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
+    pub struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
 
     impl SecretBackend for MemorySecrets {
         fn read(&self, account: &str) -> Result<Option<SecretBytes>, String> {
@@ -320,7 +325,7 @@ mod tests {
         }
     }
 
-    struct MemoryEnvironment(HashMap<String, String>);
+    pub struct MemoryEnvironment(pub HashMap<String, String>);
 
     impl EnvironmentReader for MemoryEnvironment {
         fn value(&self, name: &str) -> Option<String> {
@@ -328,15 +333,7 @@ mod tests {
         }
     }
 
-    struct MemoryConfigFiles(HashMap<String, Vec<u8>>);
-
-    impl ConfigFileReader for MemoryConfigFiles {
-        fn read(&self, path: &str) -> Option<SecretBytes> {
-            self.0.get(path).cloned().map(SecretBytes::new)
-        }
-    }
-
-    struct ReadErrorSecrets;
+    pub struct ReadErrorSecrets;
 
     impl SecretBackend for ReadErrorSecrets {
         fn read(&self, _account: &str) -> Result<Option<SecretBytes>, String> {
@@ -349,6 +346,39 @@ mod tests {
 
         fn delete(&self, _account: &str) -> Result<(), String> {
             Err("System credential store unavailable.".into())
+        }
+    }
+
+    /// A store with an empty secret store and at most one environment key.
+    pub fn memory_store(provider_id: &str, name: &str, key: Option<&str>) -> ApiKeyStore {
+        ApiKeyStore::with_backends(
+            provider_id,
+            name,
+            Arc::new(MemorySecrets::default()),
+            Arc::new(MemoryEnvironment(
+                key.map(|value| HashMap::from([(name.to_owned(), value.to_owned())]))
+                    .unwrap_or_default(),
+            )),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, sync::Arc};
+
+    use crate::models::ApiKeyStatus;
+
+    use super::{
+        test_support::{MemoryEnvironment, MemorySecrets, ReadErrorSecrets},
+        ApiKeyStore, ConfigFileReader, SecretBytes,
+    };
+
+    struct MemoryConfigFiles(HashMap<String, Vec<u8>>);
+
+    impl ConfigFileReader for MemoryConfigFiles {
+        fn read(&self, path: &str) -> Option<SecretBytes> {
+            self.0.get(path).cloned().map(SecretBytes::new)
         }
     }
 

@@ -1,16 +1,14 @@
 mod client;
 mod mapper;
 
-use std::sync::Arc;
-
 use chrono::Utc;
 use reqwest::StatusCode;
 use thiserror::Error;
 
 use crate::{
     models::{
-        ApiKeyStatus, MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind,
-        ProviderLink, ProviderNotice, ProviderNoticeTone, ProviderSnapshot, UsageHistory,
+        MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind, ProviderLink,
+        ProviderNotice, ProviderNoticeTone, ProviderSnapshot, UsageHistory,
     },
     providers::api_key::ApiKeyStore,
 };
@@ -125,7 +123,6 @@ impl From<OpenRouterError> for ProviderError {
             }
             OpenRouterError::ConnectionFailed => ProviderErrorKind::Network,
             OpenRouterError::RequestFailed(429) => ProviderErrorKind::RateLimited,
-            OpenRouterError::RequestFailed(401 | 403) => ProviderErrorKind::Authentication,
             OpenRouterError::RequestFailed(_) | OpenRouterError::InvalidResponse => {
                 ProviderErrorKind::InvalidResponse
             }
@@ -137,23 +134,20 @@ impl From<OpenRouterError> for ProviderError {
 
 pub struct OpenRouterProvider {
     auth: ApiKeyStore,
-    client: Arc<OpenRouterClient>,
+    client: OpenRouterClient,
 }
 
 impl OpenRouterProvider {
     pub fn new() -> Result<Self, ProviderError> {
         Ok(Self {
             auth: ApiKeyStore::new_with_sources("openrouter", ENVIRONMENT_NAMES, CONFIG_PATHS),
-            client: Arc::new(OpenRouterClient::new().map_err(ProviderError::from)?),
+            client: OpenRouterClient::new().map_err(ProviderError::from)?,
         })
     }
 
     #[cfg(test)]
     fn with_dependencies(auth: ApiKeyStore, client: OpenRouterClient) -> Self {
-        Self {
-            auth,
-            client: Arc::new(client),
-        }
+        Self { auth, client }
     }
 
     fn refresh_snapshot(&self, api_key: &str) -> Result<ProviderSnapshot, ProviderError> {
@@ -226,28 +220,8 @@ impl UsageProvider for OpenRouterProvider {
         self.refresh_snapshot(api_key.as_str())
     }
 
-    fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        Some(
-            self.auth
-                .status()
-                .map_err(|_| ProviderError::from(OpenRouterError::CredentialStorage)),
-        )
-    }
-
-    fn supports_api_key_configuration(&self) -> bool {
-        true
-    }
-
-    fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
-        self.auth
-            .save(value)
-            .map_err(|_| ProviderError::from(OpenRouterError::CredentialStorage))
-    }
-
-    fn delete_api_key(&self) -> Result<(), ProviderError> {
-        self.auth
-            .delete()
-            .map_err(|_| ProviderError::from(OpenRouterError::CredentialStorage))
+    fn api_key(&self) -> Option<(&ApiKeyStore, ProviderError)> {
+        Some((&self.auth, OpenRouterError::CredentialStorage.into()))
     }
 }
 
@@ -317,69 +291,20 @@ fn classify(response: Result<EndpointResponse, OpenRouterError>) -> EndpointOutc
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::HashMap,
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
+    use std::time::Duration;
 
     use crate::{
         models::{ApiKeyStatus, ProviderErrorKind, ProviderNoticeTone},
         providers::{
-            api_key::{ApiKeyStore, EnvironmentReader, SecretBackend, SecretBytes},
+            api_key::{test_support::memory_store, ApiKeyStore},
             test_http, UsageProvider,
         },
     };
 
     use super::{client::OpenRouterClient, definition, OpenRouterProvider};
 
-    #[derive(Default)]
-    struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
-
-    impl SecretBackend for MemorySecrets {
-        fn read(&self, account: &str) -> Result<Option<SecretBytes>, String> {
-            Ok(self
-                .0
-                .lock()
-                .unwrap()
-                .get(account)
-                .cloned()
-                .map(SecretBytes::new))
-        }
-        fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
-            self.0
-                .lock()
-                .unwrap()
-                .insert(account.into(), value.to_vec());
-            Ok(())
-        }
-        fn delete(&self, account: &str) -> Result<(), String> {
-            self.0.lock().unwrap().remove(account);
-            Ok(())
-        }
-    }
-
-    struct Environment(HashMap<String, String>);
-
-    impl EnvironmentReader for Environment {
-        fn value(&self, name: &str) -> Option<String> {
-            self.0.get(name).cloned()
-        }
-    }
-
     fn auth(key: Option<&str>) -> ApiKeyStore {
-        auth_from_environment(
-            key.map(|value| [("OPENROUTER_API_KEY".to_owned(), value.to_owned())].into()),
-        )
-    }
-
-    fn auth_from_environment(environment: Option<HashMap<String, String>>) -> ApiKeyStore {
-        ApiKeyStore::with_backends(
-            "openrouter",
-            "OPENROUTER_API_KEY",
-            Arc::new(MemorySecrets::default()),
-            Arc::new(Environment(environment.unwrap_or_default())),
-        )
+        memory_store("openrouter", "OPENROUTER_API_KEY", key)
     }
 
     fn provider(
