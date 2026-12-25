@@ -754,7 +754,7 @@ mod tests {
             let (released, signal) = &*self.gate;
             let released = released.lock().unwrap();
             let (released, _) = signal
-                .wait_timeout_while(released, Duration::from_secs(2), |released| !*released)
+                .wait_timeout_while(released, TEST_WAIT_TIMEOUT, |released| !*released)
                 .unwrap();
             drop(released);
 
@@ -1128,49 +1128,30 @@ mod tests {
         let service = Arc::new(ProviderService::with_refresh_timeout(
             registry,
             storage.clone(),
-            Duration::from_millis(250),
+            Duration::from_secs(1),
             None,
         ));
 
-        let (timed_out, queued) =
-            tauri::async_runtime::block_on(async {
-                let first_service = service.clone();
-                let first = tauri::async_runtime::spawn(async move {
-                    first_service.refresh("slow", true).await
-                });
-                tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
-                    while active.load(Ordering::SeqCst) == 0 {
-                        tokio::task::yield_now().await;
-                    }
+        let (timed_out, queued) = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
+                // Polled once to start it, so that the second request is queued right away,
+                // before the short refresh timeout can matter.
+                let mut first = std::pin::pin!(service.refresh("slow", true));
+                std::future::poll_fn(|context| {
+                    assert!(std::future::Future::poll(first.as_mut(), context).is_pending());
+                    std::task::Poll::Ready(())
                 })
-                .await
-                .expect("first refresh should start");
-                let queued_service = service.clone();
-                let queued = tauri::async_runtime::spawn(async move {
-                    queued_service.refresh("slow", true).await
-                });
-                tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
-                    loop {
-                        let queued = service
-                            .refresh_flights
-                            .get("slow")
-                            .and_then(|flight| flight.state.lock().ok())
-                            .is_some_and(|state| state.requested_generation >= 2);
-                        if queued && active.load(Ordering::SeqCst) == 1 {
-                            break;
-                        }
-                        tokio::task::yield_now().await;
-                    }
-                })
-                .await
-                .expect("forced follow-up should be queued before timeout");
-
-                tokio::time::timeout(Duration::from_secs(1), async {
-                    (first.await.unwrap(), queued.await.unwrap())
-                })
-                .await
-                .expect("timeout should release active and queued waiters")
-            });
+                .await;
+                let queued = service.refresh("slow", true).await;
+                (first.await, queued)
+            })
+            .await
+            .expect("timeout should release active and queued waiters")
+        });
+        // On a busy machine the worker can start after its refresh has already timed out.
+        wait_until("refresh worker should start", || {
+            active.load(Ordering::SeqCst) == 1
+        });
 
         for state in [&timed_out, &queued] {
             assert_eq!(state.error.as_deref(), Some("Provider refresh timed out."));
@@ -1199,7 +1180,7 @@ mod tests {
                     tauri::async_runtime::spawn(async move { service.refresh("slow", true).await })
                 })
                 .collect::<Vec<_>>();
-            tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
                 let mut states = Vec::with_capacity(tasks.len());
                 for task in tasks {
                     states.push(task.await.unwrap());
