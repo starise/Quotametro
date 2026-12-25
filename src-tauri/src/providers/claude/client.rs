@@ -7,6 +7,7 @@ use super::{auth::ClaudeOAuthConfig, ClaudeError};
 /// The oldest Claude Code version Quotametro identifies as. Anthropic decides some answers, such as
 /// rate limit reset eligibility, by the client version, and refuses old ones.
 const MIN_CLAUDE_CODE_VERSION: &str = "2.1.332";
+const MAX_RETRY_AFTER_SECONDS: u64 = 24 * 60 * 60;
 
 #[derive(Clone)]
 pub struct ClaudeClient {
@@ -172,7 +173,8 @@ fn parse_retry_after(value: &str, now: DateTime<Utc>) -> Option<u64> {
             milliseconds.div_ceil(1000)
         }
     };
-    (seconds > 0).then_some(seconds)
+    // Capped so that an absurd header cannot overflow the cooldown's date arithmetic.
+    (seconds > 0).then_some(seconds.min(MAX_RETRY_AFTER_SECONDS))
 }
 
 #[cfg(test)]

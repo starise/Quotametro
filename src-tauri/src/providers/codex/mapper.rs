@@ -317,7 +317,10 @@ fn map_window(
                 window
                     .get("reset_after_seconds")
                     .and_then(number)
-                    .map(|seconds| now + Duration::milliseconds((seconds * 1000.0) as i64))
+                    .and_then(|seconds| {
+                        let wait = Duration::try_milliseconds((seconds * 1000.0) as i64)?;
+                        now.checked_add_signed(wait)
+                    })
             })
     });
     let period_seconds = candidate
@@ -455,7 +458,8 @@ fn header_number(response: &UsageResponse, name: &str) -> Option<f64> {
     response
         .headers
         .get(name)
-        .and_then(|value| value.parse().ok())
+        .and_then(|value| value.parse::<f64>().ok())
+        .filter(|value| value.is_finite())
 }
 
 fn format_plan(value: Option<&Value>) -> Option<String> {
@@ -818,6 +822,42 @@ mod tests {
         )
         .unwrap();
         assert!(mapped.quotas.is_empty());
+    }
+
+    #[test]
+    fn out_of_range_relative_resets_are_dropped() {
+        let mapped = map_usage(
+            &response(json!({
+                "rate_limit": {
+                    "primary_window": {"used_percent": 10, "reset_after_seconds": 1e13},
+                    "secondary_window": {"used_percent": 20, "reset_after_seconds": -1e300}
+                }
+            })),
+            None,
+            Utc::now(),
+        )
+        .unwrap();
+
+        assert_eq!(mapped.quotas.len(), 2);
+        assert!(mapped.quotas.iter().all(|quota| quota.resets_at.is_none()));
+    }
+
+    #[test]
+    fn non_finite_headers_are_treated_as_missing() {
+        let mut usage = response(json!({}));
+        usage.headers = HashMap::from([
+            ("x-codex-primary-used-percent".into(), "NaN".into()),
+            ("x-codex-secondary-used-percent".into(), "inf".into()),
+            ("x-codex-credits-balance".into(), "infinity".into()),
+        ]);
+
+        let mapped = map_usage(&usage, None, Utc::now()).unwrap();
+
+        assert!(mapped.quotas.is_empty());
+        assert!(mapped
+            .value_metrics
+            .iter()
+            .all(|metric| metric.id != "credits"));
     }
 
     #[test]

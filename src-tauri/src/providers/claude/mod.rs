@@ -1242,6 +1242,24 @@ mod tests {
             .to_ascii_lowercase()
             .contains("user-agent: claude-cli/9.9.9 (external, cli)\r\n")));
     }
+
+    #[test]
+    fn a_huge_retry_after_starts_a_cooldown_instead_of_panicking() {
+        let directory = tempdir().unwrap();
+        let provider = scoped_provider(directory.path());
+        let server = test_http::serve(1, |_| {
+            Response::new(429, "").header("retry-after", "10000000000000")
+        });
+        let config = ClaudeOAuthConfig::new(&server.url);
+
+        provider.refresh_inner_with_config(&config).unwrap();
+        let cooling_down = provider.refresh_inner_with_config(&config).unwrap();
+
+        assert_eq!(cooling_down.notices[0].id, "rateLimited");
+        assert!(provider.rate_limited_until.lock().unwrap().is_some());
+        server.finish();
+    }
+
     #[test]
     fn a_claim_spends_the_listed_grant_for_the_profile_organization() {
         let directory = tempdir().unwrap();

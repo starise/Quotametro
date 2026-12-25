@@ -201,6 +201,45 @@ fn billing_auth_failure_refreshes_once_persists_and_retries() {
 }
 
 #[test]
+fn a_huge_token_expiry_still_saves_the_rotated_refresh_token() {
+    let mut credits_calls = 0;
+    let server = TestServer::new(4, move |request| {
+        if request.starts_with("GET /credits ") {
+            credits_calls += 1;
+            if credits_calls == 1 {
+                (401, "{}".into())
+            } else {
+                (200, CREDITS.into())
+            }
+        } else if request.starts_with("POST /token ") {
+            (
+                200,
+                r#"{"access_token":"new-token","refresh_token":"new-refresh","expires_in":1e18}"#
+                    .into(),
+            )
+        } else {
+            (200, "{}".into())
+        }
+    });
+    let directory = tempfile::tempdir().unwrap();
+    let (provider, _) = build_provider(
+        &directory,
+        server.client(),
+        valid_auth(),
+        directory.path().join("missing-log.jsonl"),
+    );
+
+    provider.refresh_inner().unwrap();
+
+    let saved: serde_json::Value =
+        serde_json::from_slice(&fs::read(directory.path().join("auth.json")).unwrap()).unwrap();
+    let entry = &saved["https://auth.x.ai::client-id"];
+    assert_eq!(entry["refresh_token"], "new-refresh");
+    assert_eq!(entry["expires_at"], "2026-06-18T13:00:00.000Z");
+    server.finish();
+}
+
+#[test]
 fn expired_first_account_does_not_hide_a_usable_second_account() {
     let server = TestServer::new(2, |request| {
         if request.starts_with("GET /credits ") {
