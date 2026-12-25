@@ -367,10 +367,7 @@ impl PricingStore {
 }
 
 fn source_changed(source: SourceId, state: &SourceState) -> bool {
-    let url_changed = match state.url.as_deref() {
-        Some(url) => url != source.url(),
-        None => source == SourceId::Supplement,
-    };
+    let url_changed = state.url.as_deref().is_some_and(|url| url != source.url());
     url_changed
         || (source != SourceId::Supplement && state.catalog_format != Some(CATALOG_CACHE_FORMAT))
 }
@@ -905,7 +902,7 @@ mod tests {
         .unwrap();
         fs::write(
             directory.path().join(SourceId::Litellm.file_name()),
-            br#"{"models":{"tiered-model":{"i":1,"o":2,"cw":1,"cr":0.1,"ia":2}}}"#,
+            br#"{"models":{"tiered-model":{"i":1,"o":2,"cw":1,"cr":0.1}}}"#,
         )
         .unwrap();
 

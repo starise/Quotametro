@@ -697,7 +697,6 @@ fn normalize_with_persisted_accounts(
     persisted_accounts: &HashSet<String>,
 ) {
     let catalog = registry.catalog();
-    let migrating_to_multi_provider = settings.schema_version < 3;
     settings.schema_version = 7;
     settings.dismissed_update_version = settings
         .dismissed_update_version
@@ -783,15 +782,6 @@ fn normalize_with_persisted_accounts(
         } else {
             normalized.push(provider);
         }
-    }
-    if migrating_to_multi_provider {
-        normalized.sort_by_key(|provider| {
-            catalog
-                .providers
-                .iter()
-                .position(|definition| definition.id == provider.id)
-                .unwrap_or(usize::MAX)
-        });
     }
     settings.providers = normalized;
     settings.known_provider_ids.sort();
@@ -2058,29 +2048,6 @@ mod tests {
         assert_eq!(
             settings.provider_names.get("codex").map(String::as_str),
             Some("Work Codex")
-        );
-    }
-
-    #[test]
-    fn schema_two_migration_uses_the_multi_provider_default_order() {
-        let catalog = catalog();
-        let mut settings = default_settings(&catalog, &HashSet::from(["codex".to_owned()]));
-        settings.schema_version = 2;
-        settings.known_provider_ids.clear();
-        settings.providers.retain(|provider| provider.id == "codex");
-        normalize(
-            &catalog,
-            &mut settings,
-            &HashSet::from(["codex".to_owned(), "antigravity".to_owned()]),
-        );
-        assert_eq!(settings.schema_version, 7);
-        assert_eq!(
-            settings
-                .providers
-                .iter()
-                .map(|provider| provider.id.as_str())
-                .collect::<Vec<_>>(),
-            ["claude", "codex", "cursor", "antigravity", "openrouter"]
         );
     }
 

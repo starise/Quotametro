@@ -175,15 +175,6 @@ struct CompactModel {
     cr: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     t: Vec<CompactTier>,
-    // Cache files written before `t` held only the 200k tier in these fields.
-    #[serde(default, skip_serializing)]
-    ia: Option<f64>,
-    #[serde(default, skip_serializing)]
-    oa: Option<f64>,
-    #[serde(default, skip_serializing)]
-    cwa: Option<f64>,
-    #[serde(default, skip_serializing)]
-    cra: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fast: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -209,13 +200,6 @@ pub fn catalog_from_compact(data: &[u8]) -> Result<PricingCatalog, PricingCodecE
         .models
         .into_iter()
         .map(|(key, model)| {
-            let legacy_tier = RateTier {
-                input_per_million: model.ia,
-                output_per_million: model.oa,
-                cache_write_per_million: model.cwa,
-                cache_read_per_million: model.cra,
-                ..RateTier::new(200_000)
-            };
             let tiers = model.t.into_iter().map(|tier| RateTier {
                 above_prompt_tokens: tier.a,
                 input_per_million: tier.i,
@@ -232,7 +216,7 @@ pub fn catalog_from_compact(data: &[u8]) -> Result<PricingCatalog, PricingCodecE
                 cache_read_is_explicit: model.cre.unwrap_or(true),
                 fast_multiplier: model.fast.unwrap_or(1.0),
             }
-            .with_tiers(std::iter::once(legacy_tier).chain(tiers));
+            .with_tiers(tiers);
             (key, rates)
         })
         .collect::<HashMap<_, _>>();
@@ -265,10 +249,6 @@ pub fn compact_data(catalog: &PricingCatalog) -> Result<Vec<u8>, PricingCodecErr
                             cr: tier.cache_read_per_million,
                         })
                         .collect(),
-                    ia: None,
-                    oa: None,
-                    cwa: None,
-                    cra: None,
                     fast: (rates.fast_multiplier != 1.0).then_some(rates.fast_multiplier),
                     cre: (!rates.cache_read_is_explicit).then_some(false),
                 },
@@ -366,15 +346,6 @@ mod tests {
             assert!((uncached_input_cost(&catalog, "m", 100_000) - 0.2).abs() < 0.000_001);
             assert!((uncached_input_cost(&catalog, "m", 300_000) - 1.2).abs() < 0.000_001);
         }
-    }
-
-    #[test]
-    fn legacy_compact_200k_fields_load_as_a_200k_tier() {
-        let legacy = br#"{"models":{"m":{"i":3,"o":15,"cw":3.75,"cr":0.3,"ia":6,"oa":22.5}}}"#;
-        let catalog = super::catalog_from_compact(legacy).unwrap();
-
-        assert!((uncached_input_cost(&catalog, "m", 200_000) - 0.6).abs() < 0.000_001);
-        assert!((uncached_input_cost(&catalog, "m", 200_001) - 1.200_006).abs() < 0.000_001);
     }
 
     #[test]

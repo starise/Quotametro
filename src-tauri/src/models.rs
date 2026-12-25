@@ -156,17 +156,12 @@ pub enum QuotaFormat {
 pub struct UsagePeriod {
     pub tokens: u64,
     pub estimated_cost_usd: Option<f64>,
-    #[serde(default = "default_true")]
     pub cost_estimated: bool,
     pub estimate_complete: bool,
     #[serde(default)]
     pub model_breakdown: Option<ModelUsageBreakdown>,
     #[serde(default)]
     pub unknown_models: Vec<String>,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -802,7 +797,7 @@ mod tests {
     use super::{
         ApiKeyMutationOutcome, ApiKeyStatus, AppSettings, LogLevel, MetricValue,
         ProviderApiKeyState, ProviderErrorKind, ProviderLink, ProviderSnapshot, ProviderViewState,
-        QuotaWindow, UsagePeriod, WindowMode,
+        QuotaWindow, WindowMode,
     };
 
     #[test]
@@ -911,15 +906,6 @@ mod tests {
                 "warning": "Provider status could not be refreshed."
             })
         );
-    }
-
-    #[test]
-    fn cached_usage_periods_default_to_local_cost_estimates() {
-        let period: UsagePeriod = serde_json::from_str(
-            r#"{"tokens":42,"estimatedCostUsd":0.12,"estimateComplete":true,"unknownModels":[]}"#,
-        )
-        .unwrap();
-        assert!(period.cost_estimated);
     }
 
     #[test]

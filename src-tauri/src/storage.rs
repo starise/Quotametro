@@ -63,6 +63,8 @@ impl Storage {
                size INTEGER NOT NULL,
                modified_nanos INTEGER NOT NULL,
                events_json TEXT NOT NULL,
+               indexed_version INTEGER,
+               latest_event_at INTEGER,
                PRIMARY KEY(provider_id, path)
              );
              CREATE TABLE IF NOT EXISTS app_settings (
@@ -86,40 +88,6 @@ impl Storage {
                UNIQUE(provider_family, provider_id)
              );",
         )?;
-        if !Self::has_column(&connection, "log_file_cache", "modified_nanos")? {
-            // Parsed log rows are disposable. Rebuilding the table is safer than converting the old
-            // millisecond timestamp because the conversion would preserve the very collisions this
-            // migration removes. The next refresh repopulates it from the source logs.
-            connection.execute_batch(
-                "DROP TABLE log_file_cache;
-                 CREATE TABLE log_file_cache (
-                   provider_id TEXT NOT NULL,
-                   path TEXT NOT NULL,
-                   size INTEGER NOT NULL,
-                   modified_nanos INTEGER NOT NULL,
-                   events_json TEXT NOT NULL,
-                   PRIMARY KEY(provider_id, path)
-                 );",
-            )?;
-        }
-        if !Self::has_column(&connection, "provider_snapshots", "identity_key")? {
-            connection.execute(
-                "ALTER TABLE provider_snapshots ADD COLUMN identity_key TEXT",
-                [],
-            )?;
-        }
-        if !Self::has_column(&connection, "log_file_cache", "indexed_version")? {
-            connection.execute(
-                "ALTER TABLE log_file_cache ADD COLUMN indexed_version INTEGER",
-                [],
-            )?;
-        }
-        if !Self::has_column(&connection, "log_file_cache", "latest_event_at")? {
-            connection.execute(
-                "ALTER TABLE log_file_cache ADD COLUMN latest_event_at INTEGER",
-                [],
-            )?;
-        }
         Ok(Self {
             connection: Mutex::new(connection),
         })
@@ -152,18 +120,7 @@ impl Storage {
                 CacheIdentity::Resolved(expected) => cached_identity.as_deref() == Some(expected),
                 CacheIdentity::Unresolved => true,
             })
-            .map(|json| {
-                let mut snapshot: ProviderSnapshot = serde_json::from_str(&json.0)?;
-                // Count quotas predate the unit field. The only count quota persisted by older
-                // releases was request-based, so normalize it once at the cache boundary instead of
-                // teaching every presentation surface to infer provider semantics.
-                for quota in &mut snapshot.quotas {
-                    if quota.format == crate::models::QuotaFormat::Count && quota.unit.is_none() {
-                        quota.unit = Some("requests".into());
-                    }
-                }
-                Ok(snapshot)
-            })
+            .map(|json| serde_json::from_str(&json.0).map_err(StorageError::from))
             .transpose()
     }
 
@@ -478,18 +435,6 @@ impl Storage {
     fn connection(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
         self.connection.lock().map_err(|_| StorageError::Poisoned)
     }
-
-    fn has_column(
-        connection: &Connection,
-        table: &str,
-        column: &str,
-    ) -> Result<bool, rusqlite::Error> {
-        let mut statement = connection.prepare(&format!("PRAGMA table_info({table})"))?;
-        let columns = statement
-            .query_map([], |row| row.get::<_, String>(1))?
-            .collect::<Result<Vec<_>, _>>()?;
-        Ok(columns.iter().any(|name| name == column))
-    }
 }
 
 #[cfg(test)]
@@ -497,13 +442,12 @@ mod tests {
     use std::{collections::HashSet, path::PathBuf};
 
     use chrono::Utc;
-    use rusqlite::Connection;
     use tempfile::tempdir;
 
     use super::{ProviderAccountUpdate, Storage};
     use crate::models::{
         AppSettings, DailyUsage, ModelUsageBreakdown, ModelUsageEntry, ProviderSnapshot,
-        QuotaFormat, QuotaWindow, UsageHistory, UsagePeriod,
+        UsageHistory, UsagePeriod,
     };
     use crate::providers::CacheIdentity;
 
@@ -668,65 +612,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_snapshot_table_gains_the_account_identity_column() {
-        let directory = tempdir().unwrap();
-        let path = directory.path().join("quotametro.db");
-        let legacy = Connection::open(&path).unwrap();
-        legacy
-            .execute_batch(
-                "CREATE TABLE provider_snapshots (
-                   provider_id TEXT PRIMARY KEY,
-                   payload TEXT NOT NULL,
-                   refreshed_at TEXT NOT NULL
-                 );",
-            )
-            .unwrap();
-        drop(legacy);
-
-        let storage = Storage::open(&path).unwrap();
-        let connection = storage.connection().unwrap();
-
-        assert!(Storage::has_column(&connection, "provider_snapshots", "identity_key").unwrap());
-    }
-
-    #[test]
-    fn legacy_count_quota_cache_is_normalized_at_load_boundary() {
-        let directory = tempdir().unwrap();
-        let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
-        let snapshot = ProviderSnapshot {
-            provider_id: "cursor".into(),
-            plan: None,
-            quotas: vec![QuotaWindow {
-                id: "requests".into(),
-                label: "Requests".into(),
-                used_percent: 25.0,
-                resets_at: None,
-                period_seconds: 2_592_000,
-                format: QuotaFormat::Count,
-                used_value: Some(25.0),
-                limit_value: Some(100.0),
-                unit: None,
-                estimated: false,
-                source_note: None,
-                currency: None,
-            }],
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
-        };
-
-        storage.save_snapshot(&snapshot).unwrap();
-
-        assert_eq!(
-            storage.load_snapshot("cursor").unwrap().unwrap().quotas[0].unit,
-            Some("requests".into())
-        );
-    }
-
-    #[test]
     fn settings_round_trip_uses_the_same_disk_database() {
         let directory = tempdir().unwrap();
         let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
@@ -824,43 +709,5 @@ mod tests {
                 .and_then(|entry| entry.events_json),
             Some("codex".to_owned())
         );
-    }
-
-    #[test]
-    fn legacy_millisecond_log_cache_is_safely_rebuilt() {
-        let directory = tempdir().unwrap();
-        let path = directory.path().join("quotametro.db");
-        let legacy = Connection::open(&path).unwrap();
-        legacy
-            .execute_batch(
-                "CREATE TABLE log_file_cache (
-                   path TEXT PRIMARY KEY,
-                   size INTEGER NOT NULL,
-                   modified_millis INTEGER NOT NULL,
-                   events_json TEXT NOT NULL,
-                   provider_id TEXT NOT NULL DEFAULT ''
-                 );
-                 INSERT INTO log_file_cache VALUES ('old.jsonl', 10, 20, '[]', 'codex');",
-            )
-            .unwrap();
-        drop(legacy);
-
-        let storage = Storage::open(&path).unwrap();
-        assert_eq!(
-            storage
-                .load_log_events("codex", PathBuf::from("old.jsonl").as_path(), 10, 20, None)
-                .unwrap(),
-            None
-        );
-        storage
-            .save_log_events(
-                "codex",
-                PathBuf::from("new.jsonl").as_path(),
-                10,
-                20,
-                "[]",
-                None,
-            )
-            .unwrap();
     }
 }
