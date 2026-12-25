@@ -14,8 +14,9 @@ import {
   TOTAL_SPEND_PERIOD_LABELS,
   totalSpendShareCardHeight,
 } from './shareCard';
+import { ringSectorPath, spendRingArcs } from './spendRing';
 import totalSpendSource from './TotalSpend.svelte?raw';
-import type { AppSettings, ProviderLayout, ProviderSnapshot } from './types';
+import type { AppSettings, ProviderLayout, ProviderSnapshot, QuotaWindow } from './types';
 
 function buildProviderShareRows(
   _providerId: string,
@@ -33,7 +34,125 @@ function renderTotalSpendShareCard(
   return renderTotalSpendShareCardWithCatalog(providerCatalogIndex, options);
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+const NOW = Date.parse('2026-08-12T12:00:00Z');
+
+/** The exported Session row for a percent quota; `elapsed` is the share of its period gone by. */
+function sessionRow(quota: Partial<QuotaWindow>, elapsed: number | null = null) {
+  const snapshot = structuredClone(required(codexState.snapshot));
+  const base = { ...snapshot.quotas[0], ...quota };
+  snapshot.quotas[0] = {
+    ...base,
+    resetsAt:
+      elapsed === null
+        ? null
+        : new Date(NOW + base.periodSeconds * 1000 * (1 - elapsed)).toISOString(),
+  };
+  return buildProviderShareRows(
+    'codex',
+    snapshot,
+    settingsState.settings.providers[0],
+    settingsState.settings,
+    NOW,
+  )[0];
+}
+
+describe('share card matches the dashboard', () => {
+  it('prints no pace label when the projection lands exactly at the limit', () => {
+    expect(sessionRow({ usedPercent: 50 }, 0.5)).toMatchObject({
+      severity: 'critical',
+      paceLabel: null,
+    });
+  });
+
+  it.each([
+    { name: 'healthy pace at 85% used', usedPercent: 85, elapsed: 0.95, severity: 'normal' },
+    { name: 'no projection at 79.6% used', usedPercent: 79.6, elapsed: null, severity: 'caution' },
+    { name: 'no projection at 89.6% used', usedPercent: 89.6, elapsed: null, severity: 'critical' },
+  ])('colors the bar like the dashboard: $name', ({ usedPercent, elapsed, severity }) => {
+    expect(sessionRow({ usedPercent }, elapsed)).toMatchObject({ severity });
+  });
+
+  it('reports spend, not budget left, for an amount without a limit', () => {
+    expect(
+      sessionRow({ format: 'dollars', usedValue: 12.34, limitValue: null, currency: 'USD' }),
+    ).toMatchObject({ reading: '$12.34 spent' });
+  });
+
+  it('shows an unused session window as not started', () => {
+    const snapshot = structuredClone(required(codexState.snapshot));
+    snapshot.quotas[0] = {
+      ...snapshot.quotas[0],
+      usedPercent: 0,
+      resetsAt: new Date(NOW + 3_600_000).toISOString(),
+    };
+    const catalog = new ProviderCatalogIndex({
+      providers: [
+        {
+          id: 'codex',
+          displayName: 'Codex',
+          shortName: 'C',
+          fallbackEnabled: false,
+          localUsageSourceNote: null,
+          links: [],
+          metrics: [
+            {
+              id: 'codex.session',
+              label: 'Session',
+              source: { kind: 'quota', sourceId: 'session', sessionWindow: true },
+              pinnable: true,
+              defaultEnabled: true,
+              defaultSection: 'alwaysVisible',
+              defaultPinned: true,
+              tray: { shortLabel: 'S', suffix: null },
+            },
+          ],
+        },
+      ],
+    });
+    const rows = buildProviderShareRowsWithCatalog(
+      catalog,
+      snapshot,
+      settingsState.settings.providers[0],
+      settingsState.settings,
+      NOW,
+    );
+
+    expect(rows[0]).toMatchObject({ trailing: 'Not started' });
+  });
+
+  it('draws the trend as 30 days, oldest first, with idle days filled in', () => {
+    const day = (offset: number) => {
+      const date = new Date(NOW);
+      date.setDate(date.getDate() - offset);
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    };
+    const snapshot = structuredClone(required(codexState.snapshot));
+    // The backend sends only days with usage, newest first.
+    snapshot.usage.daily = [0, 2, 29].map((offset) => ({
+      date: day(offset),
+      tokens: 100 + offset,
+      estimatedCostUsd: null,
+      estimateComplete: true,
+    }));
+    const rows = buildProviderShareRows(
+      'codex',
+      snapshot,
+      settingsState.settings.providers[0],
+      settingsState.settings,
+      NOW,
+    );
+
+    const trend = required(rows.find((row) => row.kind === 'trend'));
+    expect(trend.kind === 'trend' && trend.daily.map((point) => point.tokens)).toEqual(
+      Array.from({ length: 30 }, (_, index) => ({ 0: 129, 27: 102, 29: 100 })[index] ?? 0),
+    );
+  });
+});
 
 describe('share card layout', () => {
   it('uses the authored width and 4x export scale', () => {
@@ -355,6 +474,9 @@ describe('share card layout', () => {
       beginPath: vi.fn(),
       roundRect: vi.fn(),
       fill: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      translate: vi.fn(),
       arc: vi.fn(),
       moveTo: vi.fn(),
       lineTo: vi.fn(),
@@ -373,6 +495,13 @@ describe('share card layout', () => {
     };
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
       context as unknown as CanvasRenderingContext2D,
+    );
+
+    vi.stubGlobal(
+      'Path2D',
+      class {
+        constructor(readonly d: string) {}
+      },
     );
 
     const canvas = renderTotalSpendShareCard({
@@ -401,6 +530,10 @@ describe('share card layout', () => {
     expect(canvas.height).toBe(totalSpendShareCardHeight() * SHARE_CARD_SCALE);
     expect(drawn).toEqual(
       expect.arrayContaining(['Today', 'Yesterday', '30 Days', 'Codex', 'dollars']),
+    );
+    const [arc] = spendRingArcs([{ id: 'codex', value: 12 }]);
+    expect(context.fill).toHaveBeenCalledWith(
+      expect.objectContaining({ d: ringSectorPath(arc, TOTAL_SPEND_GEOMETRY) }),
     );
     expect(drawn).not.toEqual(
       expect.arrayContaining([

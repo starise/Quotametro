@@ -1,7 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { SvelteDate } from 'svelte/reactivity';
-  import { formatMetricNumber } from './metricFormat';
+  import { fillTrendDays, formatMetricNumber } from './metricFormat';
   import type { DailyUsage } from './types';
 
   interface Props {
@@ -9,7 +8,7 @@
     sourceNote: string;
   }
   let { daily, sourceNote }: Props = $props();
-  const points = $derived(fillDays(daily));
+  const points = $derived(fillTrendDays(daily));
   const max = $derived(Math.max(1, ...points.map((point) => point.tokens)));
   const total = $derived(points.reduce((sum, point) => sum + point.tokens, 0));
   const peak = $derived(
@@ -21,22 +20,6 @@
   const highlightedPoint = $derived(
     hoveredDate === null ? peak : (points.find((point) => point.date === hoveredDate) ?? peak),
   );
-
-  function fillDays(entries: DailyUsage[]) {
-    const byDate = new Map(entries.map((entry) => [entry.date, entry]));
-    const result: DailyUsage[] = [];
-    const today = new SvelteDate();
-    today.setHours(12, 0, 0, 0);
-    for (let offset = 29; offset >= 0; offset -= 1) {
-      const date = new SvelteDate(today);
-      date.setDate(today.getDate() - offset);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-      result.push(
-        byDate.get(key) ?? { date: key, tokens: 0, estimatedCostUsd: null, estimateComplete: true },
-      );
-    }
-    return result;
-  }
 
   function compact(value: number) {
     return formatMetricNumber(value, 'count', 'row');

@@ -1,13 +1,7 @@
 <script lang="ts">
   import Icon from './Icon.svelte';
   import { formatCurrencyAmount } from './metricFormat';
-  import {
-    formatLimit,
-    formatReset,
-    isFreshSessionWindow,
-    paceTooltip,
-    projectPace,
-  } from './pacing';
+  import { formatReset, paceTooltip, presentQuota } from './pacing';
   import type { QuotaWindow } from './types';
 
   interface Props {
@@ -33,27 +27,21 @@
     onToggleUsage,
     onToggleReset,
   }: Props = $props();
-  const used = $derived(Math.min(100, Math.max(0, quota.usedPercent)));
+  const row = $derived(
+    presentQuota(
+      quota,
+      { usageDisplay, resetDisplay, timeFormat, alwaysShowPacing },
+      now,
+      isSessionWindow,
+    ),
+  );
+  const used = $derived(row.used);
   const remaining = $derived(Math.max(0, 100 - used));
   const money = (value: number) => formatCurrencyAmount(value, quota.currency);
   const countUnit = $derived(quota.unit?.trim() || 'requests');
   const estimateNote = $derived(
     quota.sourceNote?.trim() || 'Estimated from local usage data and may differ from billed usage.',
   );
-  const reading = $derived.by(() => {
-    if (quota.format === 'count' && quota.usedValue !== null && quota.limitValue !== null) {
-      const value =
-        usageDisplay === 'left' ? Math.max(0, quota.limitValue - quota.usedValue) : quota.usedValue;
-      return `${value.toFixed(0)} ${countUnit} ${usageDisplay}`;
-    }
-    if (quota.format === 'dollars' && quota.usedValue !== null) {
-      if (usageDisplay === 'left' && quota.limitValue !== null) {
-        return `${money(Math.max(0, quota.limitValue - quota.usedValue))} left`;
-      }
-      return `${money(quota.usedValue)} spent`;
-    }
-    return `${(usageDisplay === 'used' ? used : remaining).toFixed(0)}% ${usageDisplay}`;
-  });
   const readingTooltip = $derived.by(() => {
     if (quota.format === 'count' && quota.usedValue !== null && quota.limitValue !== null) {
       const opposite =
@@ -68,55 +56,8 @@
     }
     return usageDisplay === 'left' ? `${used.toFixed(0)}% used` : `${remaining.toFixed(0)}% left`;
   });
-  const fillPercent = $derived.by(() => {
-    if (
-      quota.format === 'dollars' &&
-      quota.usedValue !== null &&
-      quota.limitValue !== null &&
-      quota.limitValue > 0
-    ) {
-      const displayed =
-        usageDisplay === 'left' ? Math.max(0, quota.limitValue - quota.usedValue) : quota.usedValue;
-      return Math.min(
-        100,
-        Math.max(0, ((Math.round(displayed * 100) / 100) * 100) / quota.limitValue),
-      );
-    }
-    return Math.min(100, Math.max(0, Math.round(usageDisplay === 'used' ? used : remaining)));
-  });
-  const freshSession = $derived(isFreshSessionWindow(quota, now, isSessionWindow));
-  const pace = $derived(projectPace(quota, now));
+  const { reading, fillPercent, pace, severity, showPace, paceLabel, freshSession } = $derived(row);
   const paceDetail = $derived(paceTooltip(pace));
-  const roundedUsed = $derived(Math.round(used));
-  const severity = $derived(
-    pace.severity === 'level'
-      ? roundedUsed >= 90
-        ? 'critical'
-        : roundedUsed >= 80
-          ? 'caution'
-          : 'normal'
-      : pace.severity === 'healthy'
-        ? 'normal'
-        : pace.severity === 'close'
-          ? 'caution'
-          : 'critical',
-  );
-  const showPace = $derived(
-    pace.severity === 'close' ||
-      pace.severity === 'runningOut' ||
-      pace.severity === 'spent' ||
-      (alwaysShowPacing && pace.severity === 'healthy'),
-  );
-  const paceLabel = $derived.by(() => {
-    if (pace.severity === 'spent') return 'Limit reached';
-    if (pace.severity === 'runningOut')
-      return pace.runOutAt === null
-        ? null
-        : formatLimit(pace.runOutAt, now, resetDisplay, timeFormat);
-    if (pace.projectedUsedPercent === null) return null;
-    const left = Math.max(0, 100 - pace.projectedUsedPercent);
-    return pace.severity === 'close' ? `~${Math.max(1, Math.round(left))}% spare` : paceDetail;
-  });
   const paceTickPercent = $derived(
     pace.evenPacePercent === null
       ? null
@@ -212,10 +153,10 @@
       {reading}
     </button>
     {#if freshSession}
-      <span data-tooltip="Sessions start after you send your first message.">Not started</span>
+      <span data-tooltip="Sessions start after you send your first message.">{row.resetLabel}</span>
     {:else}
       <button type="button" data-tooltip={resetTooltip ?? undefined} onclick={onToggleReset}>
-        {formatReset(quota.resetsAt, now, resetDisplay, timeFormat)}
+        {row.resetLabel}
       </button>
     {/if}
   </div>

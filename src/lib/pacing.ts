@@ -1,4 +1,5 @@
-import type { QuotaWindow } from './types';
+import { formatCurrencyAmount } from './metricFormat';
+import type { AppSettings, QuotaWindow } from './types';
 
 export type PaceSeverity = 'level' | 'healthy' | 'close' | 'runningOut' | 'spent';
 
@@ -67,6 +68,82 @@ export function paceTooltip(value: PaceProjection) {
   return `~${Math.max(1, Math.round(projected - 100))}% over limit at reset`;
 }
 
+/** What a quota row shows, shared by the dashboard and the share card so they cannot drift. */
+export function presentQuota(
+  quota: QuotaWindow,
+  settings: Pick<AppSettings, 'usageDisplay' | 'resetDisplay' | 'timeFormat' | 'alwaysShowPacing'>,
+  now: number,
+  isSessionWindow: boolean,
+) {
+  const { usageDisplay, resetDisplay, timeFormat } = settings;
+  const used = clamp(quota.usedPercent, 0, 100);
+  const shown = usageDisplay === 'used' ? used : Math.max(0, 100 - used);
+  let reading = `${shown.toFixed(0)}% ${usageDisplay}`;
+  let fillPercent = Math.round(shown);
+  if (quota.format === 'count' && quota.usedValue !== null && quota.limitValue !== null) {
+    const value =
+      usageDisplay === 'left' ? Math.max(0, quota.limitValue - quota.usedValue) : quota.usedValue;
+    reading = `${value.toFixed(0)} ${quota.unit?.trim() || 'requests'} ${usageDisplay}`;
+  }
+  if (quota.format === 'dollars' && quota.usedValue !== null) {
+    let value = quota.usedValue;
+    let word = 'spent';
+    if (usageDisplay === 'left' && quota.limitValue !== null) {
+      value = Math.max(0, quota.limitValue - quota.usedValue);
+      word = 'left';
+    }
+    reading = `${formatCurrencyAmount(value, quota.currency)} ${word}`;
+    if (quota.limitValue !== null && quota.limitValue > 0) {
+      fillPercent = ((Math.round(value * 100) / 100) * 100) / quota.limitValue;
+    }
+  }
+
+  const pace = projectPace(quota, now);
+  const roundedUsed = Math.round(used);
+  const severity: 'normal' | 'caution' | 'critical' =
+    pace.severity === 'level'
+      ? roundedUsed >= 90
+        ? 'critical'
+        : roundedUsed >= 80
+          ? 'caution'
+          : 'normal'
+      : pace.severity === 'healthy'
+        ? 'normal'
+        : pace.severity === 'close'
+          ? 'caution'
+          : 'critical';
+  const showPace =
+    pace.severity === 'close' ||
+    pace.severity === 'runningOut' ||
+    pace.severity === 'spent' ||
+    (settings.alwaysShowPacing && pace.severity === 'healthy');
+  let paceLabel: string | null = null;
+  if (pace.severity === 'spent') paceLabel = 'Limit reached';
+  else if (pace.severity === 'runningOut') {
+    if (pace.runOutAt !== null) {
+      paceLabel = formatLimit(pace.runOutAt, now, resetDisplay, timeFormat);
+    }
+  } else if (showPace && pace.projectedUsedPercent !== null) {
+    const spare = Math.max(1, Math.round(100 - pace.projectedUsedPercent));
+    paceLabel = pace.severity === 'close' ? `~${spare}% spare` : paceTooltip(pace);
+  }
+  const freshSession = isFreshSessionWindow(quota, now, isSessionWindow);
+
+  return {
+    used,
+    reading,
+    fillPercent: clamp(fillPercent, 0, 100),
+    pace,
+    severity,
+    showPace,
+    paceLabel,
+    freshSession,
+    resetLabel: freshSession
+      ? 'Not started'
+      : formatReset(quota.resetsAt, now, resetDisplay, timeFormat),
+  };
+}
+
 type TimeFormat = 'system' | 'twelveHour' | 'twentyFourHour';
 
 export function formatReset(
@@ -82,12 +159,11 @@ export function formatReset(
 }
 
 export function formatLimit(
-  value: number | null,
+  value: number,
   now: number,
   mode: 'countdown' | 'exact',
   timeFormat: TimeFormat = 'system',
 ) {
-  if (value === null) return 'Limit reached';
   return formatDeadline('Limit', value, now, mode, timeFormat);
 }
 

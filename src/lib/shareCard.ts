@@ -1,19 +1,19 @@
 import {
-  formatCurrencyAmount,
+  fillTrendDays,
   formatMetricValue,
   formatSpendValue,
   formatUsageCost,
   totalSpendRingCenter,
 } from './metricFormat';
 import type { ProviderCatalogIndex } from './metrics';
-import { formatLimit, formatReset, projectPace } from './pacing';
+import { presentQuota } from './pacing';
 import {
   providerFamily,
   providerIconColor,
   providerIconPath,
   providerIconViewBox,
 } from './providerIconPaths';
-import { fillRingSector, spendRingArcs } from './spendRing';
+import { ringSectorPath, spendRingArcs } from './spendRing';
 import { emptySpendMessage, type SpendProjection } from './totalSpend';
 import type {
   AppSettings,
@@ -125,7 +125,7 @@ export function buildProviderShareRows(
     if (source.kind === 'quota' || source.kind === 'quotaOrValue') {
       const quota = snapshot.quotas.find((item) => item.id === source.sourceId);
       if (quota) {
-        rows.push(quotaShareRow(quota, settings, now));
+        rows.push(quotaShareRow(quota, settings, now, source.sessionWindow));
       } else if (source.kind === 'quotaOrValue') {
         const valueMetric = snapshot.valueMetrics.find((item) => item.id === source.sourceId);
         rows.push({
@@ -163,7 +163,8 @@ export function buildProviderShareRows(
       continue;
     }
     if (source.kind === 'trend') {
-      rows.push({ kind: 'trend', label: definition.label, daily: snapshot.usage.daily });
+      const daily = fillTrendDays(snapshot.usage.daily, now);
+      rows.push({ kind: 'trend', label: definition.label, daily });
       previousTextSection = null;
       continue;
     }
@@ -324,61 +325,21 @@ export function renderTotalSpendShareCard(
   return canvas;
 }
 
-function quotaShareRow(quota: QuotaWindow, settings: AppSettings, now: number): ShareRow {
-  const used = clamp(quota.usedPercent, 0, 100);
-  const remaining = Math.max(0, 100 - used);
-  let reading = `${(settings.usageDisplay === 'used' ? used : remaining).toFixed(0)}% ${settings.usageDisplay}`;
-  let fillPercent = settings.usageDisplay === 'used' ? used : remaining;
-  if (quota.format === 'count' && quota.usedValue !== null && quota.limitValue !== null) {
-    const displayed =
-      settings.usageDisplay === 'left'
-        ? Math.max(0, quota.limitValue - quota.usedValue)
-        : quota.usedValue;
-    reading = `${displayed.toFixed(0)} ${quota.unit?.trim() || 'requests'} ${settings.usageDisplay}`;
-  }
-  if (quota.format === 'dollars' && quota.usedValue !== null) {
-    const displayed =
-      settings.usageDisplay === 'left' && quota.limitValue !== null
-        ? Math.max(0, quota.limitValue - quota.usedValue)
-        : quota.usedValue;
-    reading = `${formatCurrencyAmount(displayed, quota.currency)} ${settings.usageDisplay === 'left' ? 'left' : 'spent'}`;
-    if (quota.limitValue !== null && quota.limitValue > 0) {
-      fillPercent = (displayed / quota.limitValue) * 100;
-    }
-  }
-
-  const pace = projectPace(quota, now);
-  const severity =
-    pace.severity === 'spent' || pace.severity === 'runningOut'
-      ? 'critical'
-      : pace.severity === 'close'
-        ? 'caution'
-        : used >= 90
-          ? 'critical'
-          : used >= 80
-            ? 'caution'
-            : 'normal';
-  const paceLabel =
-    pace.severity === 'spent'
-      ? 'Limit reached'
-      : pace.severity === 'runningOut'
-        ? formatLimit(pace.runOutAt, now, settings.resetDisplay, settings.timeFormat)
-        : pace.severity === 'close' && pace.projectedUsedPercent !== null
-          ? `~${Math.max(1, Math.round(100 - pace.projectedUsedPercent))}% spare`
-          : pace.severity === 'healthy' &&
-              settings.alwaysShowPacing &&
-              pace.projectedUsedPercent !== null
-            ? `~${Math.max(0, Math.round(100 - pace.projectedUsedPercent))}% left at reset`
-            : null;
-
+function quotaShareRow(
+  quota: QuotaWindow,
+  settings: AppSettings,
+  now: number,
+  isSessionWindow: boolean,
+): ShareRow {
+  const row = presentQuota(quota, settings, now, isSessionWindow);
   return {
     kind: 'quota',
     label: quota.label,
-    reading,
-    trailing: formatReset(quota.resetsAt, now, settings.resetDisplay, settings.timeFormat),
-    fillPercent: clamp(fillPercent, 0, 100),
-    severity,
-    paceLabel,
+    reading: row.reading,
+    trailing: row.resetLabel,
+    fillPercent: row.fillPercent,
+    severity: row.severity,
+    paceLabel: row.paceLabel,
   };
 }
 
@@ -538,8 +499,7 @@ function drawTrend(
   width: number,
   height: number,
 ) {
-  const points = daily.slice(-30);
-  const values = points.length ? points.map((point) => point.tokens) : [0];
+  const values = daily.map((point) => point.tokens);
   const max = Math.max(1, ...values);
   const gap = 1.5;
   const barWidth = Math.max(1, (width - gap * (values.length - 1)) / values.length);
@@ -624,10 +584,13 @@ function drawSpendBody(
   const ringLeft = outerPadding + TOTAL_SPEND_GEOMETRY.cardPaddingX;
   const centerX = ringLeft + ringOuterRadius;
   const centerY = top + ringOuterRadius;
+  context.save();
+  context.translate(ringLeft, top);
   spendRingArcs(projection.slices).forEach((arc) => {
     context.fillStyle = palette.provider(arc.id);
-    fillRingSector(context, arc, TOTAL_SPEND_GEOMETRY, ringLeft, top);
+    context.fill(new Path2D(ringSectorPath(arc, TOTAL_SPEND_GEOMETRY)));
   });
+  context.restore();
 
   const center = totalSpendRingCenter(projection.centerValue, metric);
   context.fillStyle = palette.text;
@@ -765,8 +728,4 @@ function ellipsize(context: CanvasRenderingContext2D, value: string, maxWidth: n
     result = result.slice(0, -1);
   }
   return `${result}…`;
-}
-
-function clamp(value: number, minimum: number, maximum: number) {
-  return Math.min(maximum, Math.max(minimum, value));
 }
