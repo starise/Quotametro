@@ -94,14 +94,15 @@ export function ringSectorPath(arc: SpendRingArc, geometry: SpendRingGeometry): 
   const layout = sectorLayout(arc, geometry);
   if (!layout) return '';
   const { center, outer, inner, start, end, corner, betaOuter, betaInner } = layout;
-  const largeArc = end - start > Math.PI ? 1 : 0;
+  // The corners shorten each arc, so its flag follows the drawn span, not the sector span.
+  const largeArc = (beta: number) => (end - start - 2 * beta > Math.PI ? 1 : 0);
 
   if (corner < 0.25) {
     return [
       `M ${pointCommand(polar(center, outer, start))}`,
-      `A ${outer} ${outer} 0 ${largeArc} 1 ${pointCommand(polar(center, outer, end))}`,
+      `A ${outer} ${outer} 0 ${largeArc(0)} 1 ${pointCommand(polar(center, outer, end))}`,
       `L ${pointCommand(polar(center, inner, end))}`,
-      `A ${inner} ${inner} 0 ${largeArc} 0 ${pointCommand(polar(center, inner, start))}`,
+      `A ${inner} ${inner} 0 ${largeArc(0)} 0 ${pointCommand(polar(center, inner, start))}`,
       'Z',
     ].join(' ');
   }
@@ -117,70 +118,14 @@ export function ringSectorPath(arc: SpendRingArc, geometry: SpendRingGeometry): 
 
   return [
     `M ${pointCommand(outerStart)}`,
-    `A ${outer} ${outer} 0 ${largeArc} 1 ${pointCommand(outerEnd)}`,
+    `A ${outer} ${outer} 0 ${largeArc(betaOuter)} 1 ${pointCommand(outerEnd)}`,
     `Q ${pointCommand(polar(center, outer, end))} ${pointCommand(trailingOuter)}`,
     `L ${pointCommand(trailingInner)}`,
     `Q ${pointCommand(polar(center, inner, end))} ${pointCommand(innerEnd)}`,
-    `A ${inner} ${inner} 0 ${largeArc} 0 ${pointCommand(innerStart)}`,
+    `A ${inner} ${inner} 0 ${largeArc(betaInner)} 0 ${pointCommand(innerStart)}`,
     `Q ${pointCommand(polar(center, inner, start))} ${pointCommand(leadingInner)}`,
     `L ${pointCommand(leadingOuter)}`,
     `Q ${pointCommand(polar(center, outer, start))} ${pointCommand(outerStart)}`,
     'Z',
   ].join(' ');
-}
-
-export function fillRingSector(
-  context: CanvasRenderingContext2D,
-  arc: SpendRingArc,
-  geometry: SpendRingGeometry,
-  left: number,
-  top: number,
-) {
-  const layout = sectorLayout(arc, geometry);
-  if (!layout) return;
-  const { center, outer, inner, start, end, corner, betaOuter, betaInner } = layout;
-  const at = (radius: number, angle: number) => {
-    const point = polar(center, radius, angle);
-    return { x: left + point.x, y: top + point.y };
-  };
-
-  context.beginPath();
-  if (corner < 0.25) {
-    const first = at(outer, start);
-    context.moveTo(first.x, first.y);
-    context.arc(left + center, top + center, outer, start, end, false);
-    const innerEnd = at(inner, end);
-    context.lineTo(innerEnd.x, innerEnd.y);
-    context.arc(left + center, top + center, inner, end, start, true);
-    context.closePath();
-    context.fill();
-    return;
-  }
-
-  const first = at(outer, start + betaOuter);
-  context.moveTo(first.x, first.y);
-  context.arc(left + center, top + center, outer, start + betaOuter, end - betaOuter, false);
-  const outerControl = at(outer, end);
-  const trailingOuter = at(outer - corner, end);
-  context.quadraticCurveTo(outerControl.x, outerControl.y, trailingOuter.x, trailingOuter.y);
-  const trailingInner = at(inner + corner, end);
-  context.lineTo(trailingInner.x, trailingInner.y);
-  const innerControl = at(inner, end);
-  const innerEnd = at(inner, end - betaInner);
-  context.quadraticCurveTo(innerControl.x, innerControl.y, innerEnd.x, innerEnd.y);
-  context.arc(left + center, top + center, inner, end - betaInner, start + betaInner, true);
-  const leadingInnerControl = at(inner, start);
-  const leadingInner = at(inner + corner, start);
-  context.quadraticCurveTo(
-    leadingInnerControl.x,
-    leadingInnerControl.y,
-    leadingInner.x,
-    leadingInner.y,
-  );
-  const leadingOuter = at(outer - corner, start);
-  context.lineTo(leadingOuter.x, leadingOuter.y);
-  const leadingOuterControl = at(outer, start);
-  context.quadraticCurveTo(leadingOuterControl.x, leadingOuterControl.y, first.x, first.y);
-  context.closePath();
-  context.fill();
 }

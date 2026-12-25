@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import sharedComponentCss from '../styles/components.css?raw';
 import layoutCss from '../styles/layout.css?raw';
 import tokensCss from '../styles/tokens.css?raw';
+import pacing from './pacing.ts?raw';
 import quotaMetric from './QuotaMetric.svelte?raw';
 import resetCreditsDetail from './ResetCreditsDetail.svelte?raw';
 import shareCard from './shareCard.ts?raw';
@@ -107,9 +108,10 @@ describe('Quotametro colour contract', () => {
 
   it('names no Quota status or meter token "warning"', () => {
     expect(css).not.toMatch(/--meter-warning|--meter-fill|meter--warning/);
-    for (const meterCode of [quotaMetric, shareCard, valueMetric, resetCreditsDetail]) {
+    for (const meterCode of [pacing, shareCard, valueMetric, resetCreditsDetail]) {
       expect(meterCode).toContain("'caution'");
       expect(meterCode).not.toContain("'warning'");
     }
+    expect(quotaMetric).not.toContain("'warning'");
   });
 });

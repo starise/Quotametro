@@ -1,4 +1,4 @@
-import type { AppSettings } from './types';
+import type { AppSettings, DailyUsage } from './types';
 
 export type MetricNumberKind = 'percent' | 'dollars' | 'count';
 export type MetricNumberStyle = 'tray' | 'row' | 'full';
@@ -120,4 +120,19 @@ export function totalSpendRingCenter(value: number, metric: AppSettings['totalSp
     return { primary: rowNumberFormatter.format(value / 1_000), unit: 'thousand' };
   }
   return { primary: rowNumberFormatter.format(value), unit: 'tokens' };
+}
+
+/** The 30 days of the usage trend, oldest first. The backend sends only the days with usage. */
+export function fillTrendDays(entries: DailyUsage[], now = Date.now()): DailyUsage[] {
+  const byDate = new Map(entries.map((entry) => [entry.date, entry]));
+  const today = new Date(now);
+  today.setHours(12, 0, 0, 0);
+  return Array.from({ length: 30 }, (_, index) => {
+    const date = new Date(today);
+    date.setDate(today.getDate() - (29 - index));
+    const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    return (
+      byDate.get(key) ?? { date: key, tokens: 0, estimatedCostUsd: null, estimateComplete: true }
+    );
+  });
 }

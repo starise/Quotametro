@@ -38,4 +38,23 @@ describe('Total Spend ring sectors', () => {
       expect(path).not.toContain('NaN');
     }
   });
+
+  it('flags an arc as large only when the drawn arc passes half a turn', () => {
+    // Shares of 0.45 to 0.56, across the point where the rounded corners pull each arc under half a turn.
+    for (let step = 450; step <= 560; step += 1) {
+      const path = ringSectorPath({ id: 'a', start: 0, end: step / 1000 }, geometry);
+      const arcs = [
+        ...path.matchAll(/([\d.-]+) ([\d.-]+) A ([\d.]+) \S+ 0 ([01]) ([01]) ([\d.-]+) ([\d.-]+)/g),
+      ];
+      expect(arcs).toHaveLength(2);
+      for (const match of arcs) {
+        const [x1, y1, , largeArc, sweep, x2, y2] = match.slice(1).map(Number);
+        const from = Math.atan2(y1 - 52, x1 - 52);
+        const to = Math.atan2(y2 - 52, x2 - 52);
+        const turn = sweep === 1 ? to - from : from - to;
+        const drawn = (turn + Math.PI * 2) % (Math.PI * 2);
+        expect(largeArc, `share ${step / 1000}`).toBe(drawn > Math.PI ? 1 : 0);
+      }
+    }
+  });
 });
