@@ -394,8 +394,11 @@ pub fn redact_log_message(message: &str) -> String {
     output = unix_path_regex()
         .replace_all(&output, "[PATH]")
         .into_owned();
-    windows_path_regex()
+    output = windows_path_regex()
         .replace_all(&output, "[PATH]")
+        .into_owned();
+    url_regex()
+        .replace_all(&output, |captures: &Captures<'_>| redact_url(&captures[0]))
         .into_owned()
 }
 
@@ -444,12 +447,20 @@ fn unix_path_regex() -> &'static Regex {
 
 fn windows_path_regex() -> &'static Regex {
     static VALUE: OnceLock<Regex> = OnceLock::new();
-    VALUE.get_or_init(|| Regex::new(r#"(?i)[A-Z]:(?:\\|/)[^\s"')]+"#).unwrap())
+    // A URL scheme also ends in `s://`, so `x://` is a drive only at the start of a word.
+    VALUE.get_or_init(|| {
+        Regex::new(r#"(?i)(?:[A-Z]:(?:\\|/[^/\s"')])|\b[A-Z]:/)[^\s"')]*"#).unwrap()
+    })
+}
+
+fn url_regex() -> &'static Regex {
+    static VALUE: OnceLock<Regex> = OnceLock::new();
+    VALUE.get_or_init(|| Regex::new(r"(?i)\b[a-z][a-z0-9+.-]+://\S+").unwrap())
 }
 
 fn url_authority_regex() -> &'static Regex {
     static VALUE: OnceLock<Regex> = OnceLock::new();
-    VALUE.get_or_init(|| Regex::new(r"(https?://)[^/@\s]+:[^/@\s]+@").unwrap())
+    VALUE.get_or_init(|| Regex::new(r#"(?i)([a-z][a-z0-9+.-]*://)[^/@\s?#"]+@"#).unwrap())
 }
 
 #[macro_export]
@@ -546,6 +557,40 @@ mod tests {
         assert!(!redacted.contains(r"C:\Users\someone"));
         assert!(!redacted.contains("sk-1234567890abcdef"));
         assert!(redacted.contains("[PATH]"));
+    }
+
+    #[test]
+    fn keeps_urls_readable_while_redacting_windows_paths_and_url_secrets() {
+        assert_eq!(
+            redact_log_message(
+                "opening https://status.claude.com/ and HTTP://localhost:8080/a?limit=1"
+            ),
+            "opening https://status.claude.com/ and HTTP://localhost:8080/a?limit=1"
+        );
+
+        for path in [
+            r"C:\Users\someone\x",
+            "C:/Users/someone/x",
+            "C://Users/someone/x",
+            "file:///C:/Users/someone/x",
+            r"file://C:\Users\someone\x",
+            r"line\nC:\Users\someone",
+            r"line\nC:/Users/someone",
+            "dir_c:/Users/someone",
+        ] {
+            let redacted = redact_log_message(path);
+            assert!(!redacted.contains("someone"), "{path} -> {redacted}");
+            assert!(redacted.contains("[PATH]"), "{path} -> {redacted}");
+        }
+
+        let redacted = redact_log_message(
+            "failed for url (https://someone:hunter2@example.com/v1) \
+             proxy socks5://someone@example.com https://example.com/?user=someone&token=abc123",
+        );
+        assert!(!redacted.contains("someone"), "{redacted}");
+        assert!(!redacted.contains("hunter2"), "{redacted}");
+        assert!(!redacted.contains("abc123"), "{redacted}");
+        assert!(redacted.contains("@example.com/v1"), "{redacted}");
     }
 
     #[test]

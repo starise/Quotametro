@@ -116,9 +116,11 @@
       ? event.code.slice(3)
       : event.code.startsWith('Digit')
         ? event.code.slice(5)
-        : event.key.length === 1
-          ? event.key.toUpperCase()
-          : event.key;
+        : event.code === 'Space'
+          ? event.code
+          : event.key.length === 1
+            ? event.key.toUpperCase()
+            : event.key;
     patch({ globalShortcut: [...modifiers, key].join('+') });
     recording = false;
   }

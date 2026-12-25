@@ -899,6 +899,24 @@ describe('Quotametro dashboard', () => {
     expect(screen.getByRole('checkbox', { name: /Almost Out/ })).toBeChecked();
   });
 
+  it('records Ctrl+Space under the key name the backend parses', async () => {
+    render(App);
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const recorder = screen.getByRole('button', { name: 'Record Shortcut' });
+    await fireEvent.click(recorder);
+    await fireEvent.keyDown(recorder, { key: ' ', code: 'Space', ctrlKey: true });
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith(
+        'save_app_settings',
+        expect.objectContaining({
+          settings: expect.objectContaining({ globalShortcut: 'Ctrl+Space' }),
+        }),
+      ),
+    );
+  });
+
   it('confirms a full settings reset without deleting credentials or usage data', async () => {
     render(App);
     await screen.findByText('Plus');

@@ -88,10 +88,22 @@ fn supports_in_app_install_for(is_linux: bool, appimage_present: bool) -> bool {
     !is_linux || appimage_present
 }
 
+// The updater exposes the HTTP status only in this message, and only for downloads.
+fn download_status(error: &UpdaterError) -> Option<u16> {
+    let UpdaterError::Network(message) = error else {
+        return None;
+    };
+    message
+        .strip_prefix("Download request failed with status: ")?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 fn classify_updater_error(error: &UpdaterError, operation: &'static str) -> UpdateFailure {
-    let detail = error.to_string();
-    let normalized = detail.to_ascii_lowercase();
-    if normalized.contains("403") || normalized.contains("forbidden") {
+    let status = download_status(error);
+    if status == Some(403) {
         return UpdateFailure::new(
             "download_forbidden",
             "GitHub refused the update download.",
@@ -99,7 +111,7 @@ fn classify_updater_error(error: &UpdaterError, operation: &'static str) -> Upda
             true,
         );
     }
-    if normalized.contains("429") || normalized.contains("rate limit") {
+    if status == Some(429) {
         return UpdateFailure::new(
             "rate_limited",
             "GitHub temporarily limited update requests.",
@@ -135,13 +147,7 @@ fn classify_updater_error(error: &UpdaterError, operation: &'static str) -> Upda
 }
 
 fn retryable_download_error(error: &UpdaterError) -> bool {
-    let detail = error.to_string().to_ascii_lowercase();
     matches!(error, UpdaterError::Reqwest(_) | UpdaterError::Network(_))
-        || detail.contains("403")
-        || detail.contains("429")
-        || detail.contains("502")
-        || detail.contains("503")
-        || detail.contains("504")
 }
 
 async fn download_and_install_once(app: &AppHandle, update: &Update) -> Result<(), UpdaterError> {
@@ -342,6 +348,30 @@ mod tests {
         assert!(failure.retryable);
         assert!(failure.action.contains("release page"));
         assert!(retryable_download_error(&error));
+    }
+
+    #[test]
+    fn rate_limited_downloads_are_classified_by_status() {
+        let error = UpdaterError::Network(
+            "Download request failed with status: 429 Too Many Requests".into(),
+        );
+        let failure = classify_updater_error(&error, "install the signed update");
+        assert_eq!(failure.code, "rate_limited");
+        assert!(retryable_download_error(&error));
+    }
+
+    #[test]
+    fn digits_outside_an_http_status_do_not_classify_an_error() {
+        let error = UpdaterError::Io(std::io::Error::other(
+            "wrote 4030 of 5030 bytes to port 4290",
+        ));
+        let failure = classify_updater_error(&error, "install the signed update");
+        assert_eq!(failure.code, "update_failed");
+        assert!(!retryable_download_error(&error));
+
+        let error = UpdaterError::Network("connection to 10.0.4.29:4030 was reset".into());
+        let failure = classify_updater_error(&error, "install the signed update");
+        assert_eq!(failure.code, "network");
     }
 
     #[test]
