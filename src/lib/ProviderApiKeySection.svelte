@@ -3,7 +3,7 @@
   import { deleteProviderApiKey, getProviderApiKeyState, saveProviderApiKey } from './backend';
   import Icon from './Icon.svelte';
   import ProviderIcon from './ProviderIcon.svelte';
-  import type { ApiKeyStatus, ProviderApiKeyState } from './types';
+  import type { ApiKeyMutationOutcome, ApiKeyStatus, ProviderApiKeyState } from './types';
 
   interface Props {
     providerId: string;
@@ -69,34 +69,13 @@
     if (open) resetEditor();
   }
 
-  async function save() {
-    const value = apiKey.trim();
-    if (!value || saving) return;
-    saving = true;
-    error = null;
-    notice = null;
-    try {
-      const outcome = await saveProviderApiKey(providerId, value);
-      credentialState = { providerId: outcome.providerId, status: outcome.status };
-      availabilityError = null;
-      resetEditor();
-      notice = outcome.warning ?? null;
-      await tick();
-      editorToggle?.focus();
-    } catch (cause) {
-      error = errorMessage(cause, 'The API key could not be saved.');
-    } finally {
-      saving = false;
-    }
-  }
-
-  async function remove() {
+  async function changeKey(change: () => Promise<ApiKeyMutationOutcome>, failure: string) {
     if (saving) return;
     saving = true;
     error = null;
     notice = null;
     try {
-      const outcome = await deleteProviderApiKey(providerId);
+      const outcome = await change();
       credentialState = { providerId: outcome.providerId, status: outcome.status };
       availabilityError = null;
       resetEditor();
@@ -104,10 +83,23 @@
       await tick();
       editorToggle?.focus();
     } catch (cause) {
-      error = errorMessage(cause, 'The saved API key could not be removed.');
+      error = errorMessage(cause, failure);
     } finally {
       saving = false;
     }
+  }
+
+  async function save() {
+    const value = apiKey.trim();
+    if (!value) return;
+    await changeKey(() => saveProviderApiKey(providerId, value), 'The API key could not be saved.');
+  }
+
+  async function remove() {
+    await changeKey(
+      () => deleteProviderApiKey(providerId),
+      'The saved API key could not be removed.',
+    );
   }
 
   async function requestRemoval() {

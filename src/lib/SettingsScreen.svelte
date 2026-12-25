@@ -38,6 +38,23 @@
     onOpenLogFolder,
     onResetAllSettings,
   }: Props = $props();
+  const notificationToggles: {
+    key: keyof NotificationPreferences;
+    title: string;
+    tip: string;
+  }[] = [
+    { key: 'almostOut', title: 'Almost Out', tip: 'Alert when a limit drops below 10% remaining.' },
+    {
+      key: 'cuttingItClose',
+      title: 'Cutting It Close',
+      tip: 'Alert when a limit is projected to finish with little left.',
+    },
+    {
+      key: 'willRunOut',
+      title: 'Will Run Out',
+      tip: 'Alert when a limit is projected to finish before it resets.',
+    },
+  ];
   let recording = $state(false);
   let logActionError = $state<string | null>(null);
   const settings = $derived(settingsView.settings);
@@ -302,54 +319,20 @@
 
   <div class="settings-section">
     <h2>Notifications</h2>
-    <label class="setting-row"
-      ><span
-        ><b>Almost Out</b
-        ><i
-          class="setting-info"
-          role="img"
-          data-tooltip="Alert when a limit drops below 10% remaining."
-          aria-label="Alert when a limit drops below 10% remaining."
-          ><Icon name="about" size={12} strokeWidth={1.8} /></i
-        ></span
-      ><input
-        type="checkbox"
-        checked={settings.notifications.almostOut}
-        onchange={(event) => patchNotification('almostOut', event.currentTarget.checked)}
-      ></label
-    >
-    <label class="setting-row"
-      ><span
-        ><b>Cutting It Close</b
-        ><i
-          class="setting-info"
-          role="img"
-          data-tooltip="Alert when a limit is projected to finish with little left."
-          aria-label="Alert when a limit is projected to finish with little left."
-          ><Icon name="about" size={12} strokeWidth={1.8} /></i
-        ></span
-      ><input
-        type="checkbox"
-        checked={settings.notifications.cuttingItClose}
-        onchange={(event) => patchNotification('cuttingItClose', event.currentTarget.checked)}
-      ></label
-    >
-    <label class="setting-row"
-      ><span
-        ><b>Will Run Out</b
-        ><i
-          class="setting-info"
-          role="img"
-          data-tooltip="Alert when a limit is projected to finish before it resets."
-          aria-label="Alert when a limit is projected to finish before it resets."
-          ><Icon name="about" size={12} strokeWidth={1.8} /></i
-        ></span
-      ><input
-        type="checkbox"
-        checked={settings.notifications.willRunOut}
-        onchange={(event) => patchNotification('willRunOut', event.currentTarget.checked)}
-      ></label
-    >
+    {#each notificationToggles as { key, title, tip } (key)}
+      <label class="setting-row"
+        ><span
+          ><b>{title}</b
+          ><i class="setting-info" role="img" data-tooltip={tip} aria-label={tip}
+            ><Icon name="about" size={12} strokeWidth={1.8} /></i
+          ></span
+        ><input
+          type="checkbox"
+          checked={settings.notifications[key]}
+          onchange={(event) => patchNotification(key, event.currentTarget.checked)}
+        ></label
+      >
+    {/each}
   </div>
 
   <div class="settings-section">

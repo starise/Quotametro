@@ -33,6 +33,17 @@ describe('confirmation sheet', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
   });
 
+  it('returns focus to the control that opened it', async () => {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    show();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus());
+
+    cleanup();
+    expect(opener).toHaveFocus();
+    opener.remove();
+  });
+
   it('cancels with Escape and blocks dismissal while the action is pending', async () => {
     const idle = show();
     await fireEvent.keyDown(screen.getByRole('alertdialog'), { key: 'Escape' });

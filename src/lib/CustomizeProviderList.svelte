@@ -2,6 +2,7 @@
   import { tick } from 'svelte';
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
+  import { reorderProviders } from './layoutOps';
   import type { ProviderCatalogIndex } from './metrics';
   import { sharedMotion } from './motion';
   import ProviderIcon from './ProviderIcon.svelte';
@@ -44,7 +45,10 @@
       disabled: !provider.enabled,
       gripOnly: true,
       touchGripOnly: true,
-      onReorder: (targetId) => reorder(provider.id, targetId),
+      onReorder: (targetId) => {
+        const changed = reorderProviders(settings, provider.id, targetId);
+        if (changed) onChange(changed);
+      },
       onStart: onReorderStart,
       onEnd: (...result) => {
         openReorder = null;
@@ -91,19 +95,6 @@
       providers: settings.providers.map((item) => (item.id === provider.id ? provider : item)),
     });
   }
-  function reorder(draggedId: string, targetId: string) {
-    if (draggedId === targetId) return;
-    const enabled = settings.providers.filter((provider) => provider.enabled);
-    const from = enabled.findIndex((provider) => provider.id === draggedId);
-    const to = enabled.findIndex((provider) => provider.id === targetId);
-    if (from < 0 || to < 0) return;
-    const [provider] = enabled.splice(from, 1);
-    enabled.splice(to, 0, provider);
-    onChange({
-      ...settings,
-      providers: [...enabled, ...settings.providers.filter((provider) => !provider.enabled)],
-    });
-  }
 </script>
 
 <svelte:document onclick={(event) => closeOutside(event.target)} />
@@ -147,7 +138,7 @@
         </button>
         <label class="switch"
           ><input
-            aria-label={`Enable ${provider.id}`}
+            aria-label={`Enable ${providerDisplayName(provider.id)}`}
             type="checkbox"
             checked={provider.enabled}
             onchange={(event) =>
@@ -157,7 +148,7 @@
         <button
           class="chevron"
           type="button"
-          aria-label={`Customize ${provider.id}`}
+          aria-label={`Customize ${providerDisplayName(provider.id)}`}
           onclick={() => onOpen(provider.id)}
         >
           <Icon name="chevron-right" size={13} strokeWidth={2.2} />

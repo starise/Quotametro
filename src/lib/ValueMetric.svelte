@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy, tick } from 'svelte';
+  import { HoverDetail } from './hoverDetail.svelte';
   import Icon from './Icon.svelte';
   import { formatMetricValue } from './metricFormat';
   import { formatReset } from './pacing';
@@ -16,10 +17,8 @@
   }
 
   let { providerId, label, metric, now, resetDisplay, timeFormat }: Props = $props();
-  let detailOpen = $state(false);
-  let detailTop = $state(8);
-  let showTimer: ReturnType<typeof setTimeout> | undefined;
-  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const detail = new HoverDetail(350);
+  onDestroy(detail.destroy);
   let detailTrigger = $state<HTMLButtonElement>();
   let restoringTriggerFocus = false;
   const showsResetDetail = $derived(metric?.id === 'rateLimitResets');
@@ -84,52 +83,26 @@
       restoringTriggerFocus = false;
       return;
     }
-    if (!showsResetDetail || detailOpen || showTimer) return;
-    if (hideTimer) clearTimeout(hideTimer);
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
+    if (!showsResetDetail) return;
     const estimatedHeight = Math.min(72 + (metric?.expiriesAt.length ?? 0) * 34, 340);
-    detailTop = Math.max(8, Math.min(rect.bottom + 7, window.innerHeight - estimatedHeight - 8));
-    showTimer = setTimeout(() => {
-      detailOpen = true;
-      showTimer = undefined;
-    }, 350);
-  }
-  function scheduleHide() {
-    if (showTimer) clearTimeout(showTimer);
-    showTimer = undefined;
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      detailOpen = false;
-      hideTimer = undefined;
-    }, 180);
-  }
-  function keepOpen() {
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = undefined;
+    detail.show(event.currentTarget, estimatedHeight);
   }
   function toggleDetail(event: Event) {
     if (!showsResetDetail) return;
-    if (detailOpen) {
-      detailOpen = false;
+    if (detail.open) {
+      detail.open = false;
       return;
     }
     scheduleShow(event);
-    if (showTimer) clearTimeout(showTimer);
-    showTimer = undefined;
-    detailOpen = true;
+    detail.reveal();
   }
   async function dismissDetail() {
-    detailOpen = false;
+    detail.open = false;
     await tick();
     restoringTriggerFocus = true;
     detailTrigger?.focus();
     restoringTriggerFocus = false;
   }
-  onDestroy(() => {
-    if (showTimer) clearTimeout(showTimer);
-    if (hideTimer) clearTimeout(hideTimer);
-  });
 </script>
 
 <div class="value-row">
@@ -139,12 +112,12 @@
       bind:this={detailTrigger}
       type="button"
       class="value-reading value-reading--interactive"
-      aria-expanded={detailOpen}
+      aria-expanded={detail.open}
       aria-label={`${label}: ${reading}`}
       onmouseenter={scheduleShow}
-      onmouseleave={scheduleHide}
+      onmouseleave={detail.hide}
       onfocus={scheduleShow}
-      onblur={scheduleHide}
+      onblur={detail.hide}
       onclick={toggleDetail}
     >
       {#if expirySeverity}
@@ -177,7 +150,7 @@
   {/if}
 </div>
 
-{#if detailOpen && metric}
+{#if detail.open && metric}
   <ResetCreditsDetail
     {providerId}
     title={label}
@@ -186,9 +159,9 @@
     resets={metric.resets ?? []}
     {now}
     {timeFormat}
-    top={detailTop}
-    onEnter={keepOpen}
-    onLeave={scheduleHide}
+    top={detail.top}
+    onEnter={detail.keepOpen}
+    onLeave={detail.hide}
     onDismiss={() => void dismissDetail()}
   />
 {/if}

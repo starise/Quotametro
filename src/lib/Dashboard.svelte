@@ -3,6 +3,7 @@
   import { flip } from 'svelte/animate';
   import { scale, slide } from 'svelte/transition';
   import Icon from './Icon.svelte';
+  import { reorderMetrics, reorderProviders } from './layoutOps';
   import MetricRenderer from './MetricRenderer.svelte';
   import type { ProviderCatalogIndex } from './metrics';
   import { sharedMotion } from './motion';
@@ -183,66 +184,13 @@
     window.clearTimeout(providerMoveTimer);
   });
   function reorderProvider(draggedId: string, targetId: string) {
-    if (draggedId === targetId) return;
-    const enabled = settings.providers.filter((provider) => provider.enabled);
-    const from = enabled.findIndex((provider) => provider.id === draggedId);
-    const to = enabled.findIndex((provider) => provider.id === targetId);
-    if (from < 0 || to < 0) return;
-    const [moved] = enabled.splice(from, 1);
-    enabled.splice(to, 0, moved);
-    const providers = [...enabled, ...settings.providers.filter((provider) => !provider.enabled)];
-    onCustomizationChange({ ...settings, providers });
+    const changed = reorderProviders(settings, draggedId, targetId);
+    if (changed) onCustomizationChange(changed);
   }
-  function reorderMetric(
-    draggedMetricId: string,
-    providerId: string,
-    targetMetricId: string,
-    targetSection: MetricLayout['section'],
-  ) {
+  function reorderMetric(draggedId: string, providerId: string, targetId: string) {
     const provider = settings.providers.find((item) => item.id === providerId);
-    if (!provider || draggedMetricId === targetMetricId) return;
-    const metrics = [...provider.metrics];
-    const from = metrics.findIndex((metric) => metric.id === draggedMetricId);
-    const to = metrics.findIndex((metric) => metric.id === targetMetricId);
-    if (from < 0 || to < 0) return;
-    const [source] = metrics.splice(from, 1);
-    const moved = { ...source, section: targetSection };
-    metrics.splice(to, 0, moved);
-    updateProvider({ ...provider, metrics });
-  }
-  function reorderMetricToTarget(
-    draggedMetricId: string,
-    providerId: string,
-    targetMetricId: string,
-  ) {
-    if (targetMetricId === 'section:onDemand') {
-      moveMetricIntoSection(draggedMetricId, providerId, 'onDemand');
-      return;
-    }
-    const target = settings.providers
-      .find((provider) => provider.id === providerId)
-      ?.metrics.find((metric) => metric.id === targetMetricId);
-    if (target) reorderMetric(draggedMetricId, providerId, targetMetricId, target.section);
-  }
-  function moveMetricIntoSection(
-    draggedMetricId: string,
-    providerId: string,
-    section: MetricLayout['section'],
-  ) {
-    const provider = settings.providers.find((item) => item.id === providerId);
-    if (!provider) return;
-    const metrics = [...provider.metrics];
-    const from = metrics.findIndex((metric) => metric.id === draggedMetricId);
-    if (from < 0) return;
-    const [source] = metrics.splice(from, 1);
-    const lastInSection = metrics.reduce(
-      (last, metric, index) => (metric.section === section ? index : last),
-      -1,
-    );
-    const insertAt =
-      lastInSection >= 0 ? lastInSection + 1 : section === 'alwaysVisible' ? 0 : metrics.length;
-    metrics.splice(insertAt, 0, { ...source, section });
-    updateProvider({ ...provider, metrics });
+    const changed = provider && reorderMetrics(provider, draggedId, targetId);
+    if (changed) updateProvider(changed);
   }
   function openProviderMenu(event: MouseEvent, providerId: string) {
     event.preventDefault();
@@ -445,6 +393,46 @@
   />
 {/if}
 
+<!-- The snippet holds the whole keyed each: `animate:` only compiles on an each block's child. -->
+{#snippet metricRows(provider: ProviderLayout, metrics: MetricLayout[], snapshot: ProviderSnapshot)}
+  {#each metrics as metric (metric.id)}
+    {@const label = metricDefinition(metric.id)?.label ?? metric.id}
+    <!-- biome-ignore lint/a11y/useSemanticElements: Names the draggable metric and its context menu target. -->
+    <div
+      class="metric-context-target"
+      class:metric-context-target--content-morph={demandMorphing}
+      data-reorder-group={`dashboard-metrics:${provider.id}`}
+      data-reorder-id={metric.id}
+      role="group"
+      aria-label={`${label} options`}
+      use:pointerReorder={{
+        id: metric.id,
+        group: `dashboard-metrics:${provider.id}`,
+        label,
+        touchGripOnly: true,
+        onReorder: (targetId) => reorderMetric(metric.id, provider.id, targetId),
+        onStart: onReorderStart,
+        onEnd: onReorderEnd,
+      }}
+      animate:flip={sharedMotion(reducedMotion || demandMorphing || providerMoving)}
+      oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
+    >
+      <button
+        class="metric-reorder-handle"
+        data-reorder-handle
+        data-reorder-touch-handle
+        type="button"
+        aria-label={`Move ${label}`}
+        aria-describedby="reorder-instructions"
+        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+      >
+        <Icon name="grip-lines" size={13} strokeWidth={2} />
+      </button>
+      <MetricRenderer layout={metric} {snapshot} {settings} {now} {catalog} {onSettingsChange} />
+    </div>
+  {/each}
+{/snippet}
+
 {#each dashboardProviders as {
   provider,
   state,
@@ -576,48 +564,7 @@
             </span>
           </div>
         {/if}
-        {#each alwaysMetrics as metric (metric.id)}
-          <!-- biome-ignore lint/a11y/useSemanticElements: Names the draggable metric and its context menu target. -->
-          <div
-            class="metric-context-target"
-            class:metric-context-target--content-morph={demandMorphing}
-            data-reorder-group={`dashboard-metrics:${provider.id}`}
-            data-reorder-id={metric.id}
-            role="group"
-            aria-label={`${metricDefinition(metric.id)?.label ?? metric.id} options`}
-            use:pointerReorder={{
-              id: metric.id,
-              group: `dashboard-metrics:${provider.id}`,
-              label: metricDefinition(metric.id)?.label ?? metric.id,
-              touchGripOnly: true,
-              onReorder: (targetId) => reorderMetricToTarget(metric.id, provider.id, targetId),
-              onStart: onReorderStart,
-              onEnd: onReorderEnd,
-            }}
-            animate:flip={sharedMotion(reducedMotion || demandMorphing || providerMoving)}
-            oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
-          >
-            <button
-              class="metric-reorder-handle"
-              data-reorder-handle
-              data-reorder-touch-handle
-              type="button"
-              aria-label={`Move ${metricDefinition(metric.id)?.label ?? metric.id}`}
-              aria-describedby="reorder-instructions"
-              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-            >
-              <Icon name="grip-lines" size={13} strokeWidth={2} />
-            </button>
-            <MetricRenderer
-              layout={metric}
-              {snapshot}
-              {settings}
-              {now}
-              {catalog}
-              {onSettingsChange}
-            />
-          </div>
-        {/each}
+        {@render metricRows(provider, alwaysMetrics, snapshot)}
         {#if demandMetrics.length > 0 || links.length > 0}
           <button
             class="demand-divider"
@@ -636,49 +583,7 @@
           </button>
           {#if provider.expanded}
             <div class="demand-metrics" transition:slide={sharedMotion(reducedMotion)}>
-              {#each demandMetrics as metric (metric.id)}
-                <!-- biome-ignore lint/a11y/useSemanticElements: Names the draggable metric and its context menu target. -->
-                <div
-                  class="metric-context-target"
-                  class:metric-context-target--content-morph={demandMorphing}
-                  data-reorder-group={`dashboard-metrics:${provider.id}`}
-                  data-reorder-id={metric.id}
-                  role="group"
-                  aria-label={`${metricDefinition(metric.id)?.label ?? metric.id} options`}
-                  use:pointerReorder={{
-                    id: metric.id,
-                    group: `dashboard-metrics:${provider.id}`,
-                    label: metricDefinition(metric.id)?.label ?? metric.id,
-                    touchGripOnly: true,
-                    onReorder: (targetId) =>
-                      reorderMetricToTarget(metric.id, provider.id, targetId),
-                    onStart: onReorderStart,
-                    onEnd: onReorderEnd,
-                  }}
-                  animate:flip={sharedMotion(reducedMotion || demandMorphing || providerMoving)}
-                  oncontextmenu={(event) => openMetricMenu(event, provider.id, metric.id)}
-                >
-                  <button
-                    class="metric-reorder-handle"
-                    data-reorder-handle
-                    data-reorder-touch-handle
-                    type="button"
-                    aria-label={`Move ${metricDefinition(metric.id)?.label ?? metric.id}`}
-                    aria-describedby="reorder-instructions"
-                    aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                  >
-                    <Icon name="grip-lines" size={13} strokeWidth={2} />
-                  </button>
-                  <MetricRenderer
-                    layout={metric}
-                    {snapshot}
-                    {settings}
-                    {now}
-                    {catalog}
-                    {onSettingsChange}
-                  />
-                </div>
-              {/each}
+              {@render metricRows(provider, demandMetrics, snapshot)}
               {#if links.length > 0}
                 <ProviderLinks
                   {links}
