@@ -28,6 +28,8 @@ pub use registry::ProviderRegistry;
 
 use crate::models::{ApiKeyStatus, ProviderDefinition, ProviderErrorKind, ProviderSnapshot};
 
+use self::api_key::ApiKeyStore;
+
 pub fn provider_family(provider_id: &str) -> &str {
     provider_id
         .split_once('@')
@@ -130,8 +132,13 @@ pub trait UsageProvider: Send + Sync {
         false
     }
 
+    /// The key store of a provider that takes an API key, with the error to report when it fails.
+    fn api_key(&self) -> Option<(&ApiKeyStore, ProviderError)> {
+        None
+    }
+
     fn supports_api_key_configuration(&self) -> bool {
-        false
+        self.api_key().is_some()
     }
 
     fn account_identity(&self) -> Option<&str> {
@@ -139,7 +146,8 @@ pub trait UsageProvider: Send + Sync {
     }
 
     fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        None
+        let (store, storage_error) = self.api_key()?;
+        Some(store.status().map_err(|_| storage_error))
     }
 
     /// Spends the rate limit reset that expires at `expires_at`, or the one in `grant_id` when the
@@ -155,19 +163,28 @@ pub trait UsageProvider: Send + Sync {
         None
     }
 
-    fn save_api_key(&self, _value: &str) -> Result<(), ProviderError> {
-        Err(ProviderError::new(
-            ProviderErrorKind::Internal,
-            "That provider does not accept an API key.",
-        ))
+    fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
+        let (store, storage_error) = self.api_key().ok_or_else(no_api_key_support)?;
+        store.save(value).map_err(|_| {
+            store.warn_failure("write");
+            storage_error
+        })
     }
 
     fn delete_api_key(&self) -> Result<(), ProviderError> {
-        Err(ProviderError::new(
-            ProviderErrorKind::Internal,
-            "That provider does not accept an API key.",
-        ))
+        let (store, storage_error) = self.api_key().ok_or_else(no_api_key_support)?;
+        store.delete().map_err(|_| {
+            store.warn_failure("delete");
+            storage_error
+        })
     }
+}
+
+fn no_api_key_support() -> ProviderError {
+    ProviderError::new(
+        ProviderErrorKind::Internal,
+        "That provider does not accept an API key.",
+    )
 }
 
 #[cfg(test)]

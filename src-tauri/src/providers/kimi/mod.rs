@@ -1,15 +1,13 @@
 mod client;
 mod mapper;
 
-use std::sync::Arc;
-
 use chrono::Utc;
 use reqwest::StatusCode;
 use thiserror::Error;
 
 use crate::models::{
-    ApiKeyStatus, MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind,
-    ProviderLink, ProviderSnapshot, UsageHistory,
+    MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind, ProviderLink,
+    ProviderSnapshot, UsageHistory,
 };
 
 use self::{
@@ -90,7 +88,6 @@ impl From<KimiError> for ProviderError {
             KimiError::MissingKey | KimiError::InvalidKey => ProviderErrorKind::Authentication,
             KimiError::ConnectionFailed => ProviderErrorKind::Network,
             KimiError::RequestFailed(429) => ProviderErrorKind::RateLimited,
-            KimiError::RequestFailed(401) => ProviderErrorKind::Authentication,
             KimiError::RequestFailed(403) => ProviderErrorKind::Permission,
             KimiError::RequestFailed(_) | KimiError::InvalidResponse => {
                 ProviderErrorKind::InvalidResponse
@@ -103,23 +100,20 @@ impl From<KimiError> for ProviderError {
 
 pub struct KimiProvider {
     auth: ApiKeyStore,
-    client: Arc<KimiClient>,
+    client: KimiClient,
 }
 
 impl KimiProvider {
     pub fn new() -> Result<Self, ProviderError> {
         Ok(Self {
             auth: ApiKeyStore::new_with_sources("kimi", ENVIRONMENT_NAMES, CONFIG_PATHS),
-            client: Arc::new(KimiClient::new().map_err(ProviderError::from)?),
+            client: KimiClient::new().map_err(ProviderError::from)?,
         })
     }
 
     #[cfg(test)]
     fn with_dependencies(auth: ApiKeyStore, client: KimiClient) -> Self {
-        Self {
-            auth,
-            client: Arc::new(client),
-        }
+        Self { auth, client }
     }
 
     fn refresh_snapshot(&self, api_key: &str) -> Result<ProviderSnapshot, ProviderError> {
@@ -157,30 +151,8 @@ impl UsageProvider for KimiProvider {
         self.refresh_snapshot(api_key.as_str())
     }
 
-    fn api_key_status(&self) -> Option<Result<ApiKeyStatus, ProviderError>> {
-        Some(
-            self.auth
-                .status()
-                .map_err(|_| ProviderError::from(KimiError::CredentialStorage)),
-        )
-    }
-
-    fn supports_api_key_configuration(&self) -> bool {
-        true
-    }
-
-    fn save_api_key(&self, value: &str) -> Result<(), ProviderError> {
-        self.auth.save(value).map_err(|_| {
-            crate::app_warn!("auth:kimi", "system credential store write failed");
-            ProviderError::from(KimiError::CredentialStorage)
-        })
-    }
-
-    fn delete_api_key(&self) -> Result<(), ProviderError> {
-        self.auth.delete().map_err(|_| {
-            crate::app_warn!("auth:kimi", "system credential store delete failed");
-            ProviderError::from(KimiError::CredentialStorage)
-        })
+    fn api_key(&self) -> Option<(&ApiKeyStore, ProviderError)> {
+        Some((&self.auth, KimiError::CredentialStorage.into()))
     }
 }
 
@@ -199,16 +171,12 @@ fn required_response(
 
 #[cfg(test)]
 mod tests {
-    use std::{
-        collections::HashMap,
-        sync::{Arc, Mutex},
-        time::Duration,
-    };
+    use std::time::Duration;
 
     use crate::{
         models::ProviderErrorKind,
         providers::{
-            api_key::*,
+            api_key::{test_support::memory_store, ApiKeyStore},
             test_http::{self, FakeServer, Response},
             UsageProvider,
         },
@@ -216,49 +184,8 @@ mod tests {
 
     use super::{client::KimiClient, definition, KimiProvider};
 
-    #[derive(Default)]
-    struct MemorySecrets(Mutex<HashMap<String, Vec<u8>>>);
-
-    impl SecretBackend for MemorySecrets {
-        fn read(&self, account: &str) -> Result<Option<SecretBytes>, String> {
-            Ok(self
-                .0
-                .lock()
-                .unwrap()
-                .get(account)
-                .cloned()
-                .map(SecretBytes::new))
-        }
-        fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
-            self.0
-                .lock()
-                .unwrap()
-                .insert(account.to_owned(), value.to_vec());
-            Ok(())
-        }
-        fn delete(&self, account: &str) -> Result<(), String> {
-            self.0.lock().unwrap().remove(account);
-            Ok(())
-        }
-    }
-
-    struct Environment(HashMap<String, String>);
-    impl EnvironmentReader for Environment {
-        fn value(&self, name: &str) -> Option<String> {
-            self.0.get(name).cloned()
-        }
-    }
-
     fn auth(key: Option<&str>) -> ApiKeyStore {
-        ApiKeyStore::with_backends(
-            "kimi",
-            "KIMI_API_KEY",
-            Arc::new(MemorySecrets::default()),
-            Arc::new(Environment(
-                key.map(|value| HashMap::from([("KIMI_API_KEY".into(), value.into())]))
-                    .unwrap_or_default(),
-            )),
-        )
+        memory_store("kimi", "KIMI_API_KEY", key)
     }
 
     const QUOTA_BODY: &str = r#"{"user":{"membership":{"level":"LEVEL_BASIC"}},
