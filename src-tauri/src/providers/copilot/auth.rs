@@ -333,19 +333,23 @@ fn editor_oauth_token(text: &str) -> Option<String> {
 fn yaml_value(text: &str, key: &str) -> Option<String> {
     let prefix = format!("{key}:");
     let mut in_github = false;
+    let mut child_indent = None;
     for line in text.lines() {
-        if line
-            .chars()
-            .next()
-            .is_some_and(|character| !character.is_whitespace())
-        {
-            in_github = line.trim() == "github.com:";
-            continue;
-        }
-        if !in_github {
-            continue;
-        }
         let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        if indent == 0 {
+            in_github = trimmed == "github.com:";
+            child_indent = None;
+            continue;
+        }
+        // gh also stores every account's token deeper, under `users:`; only the direct children of
+        // the host describe the active account.
+        if !in_github || indent != *child_indent.get_or_insert(indent) {
+            continue;
+        }
         let Some(raw) = trimmed.strip_prefix(&prefix) else {
             continue;
         };
@@ -632,6 +636,28 @@ github.com:
 "#;
         assert_eq!(yaml_value(text, "oauth_token").as_deref(), Some("dotcom"));
         assert_eq!(yaml_value(text, "user").as_deref(), Some("octocat"));
+    }
+
+    #[test]
+    fn yaml_parser_reads_the_active_account_among_several_stored_accounts() {
+        // gh keeps every account's token under `users:` and copies the active one beside it.
+        let users = "    users:\n        monalisa:\n            oauth_token: inactive\n        hubot:\n            oauth_token: active\n";
+        let user = "    user: hubot\n";
+        let token = "    oauth_token: active\n";
+        for block in [
+            [users, user, token],
+            [user, users, token],
+            [token, user, users],
+        ] {
+            let text = format!("github.com:\n{}", block.concat());
+            assert_eq!(yaml_value(&text, "oauth_token").as_deref(), Some("active"));
+            assert_eq!(yaml_value(&text, "user").as_deref(), Some("hubot"));
+        }
+
+        // The active token is in the keyring, so the stored one belongs to another account.
+        let text = "github.com:\n# note\n\n    users:\n        monalisa:\n            oauth_token: inactive\n        hubot:\n    user: hubot\n";
+        assert_eq!(yaml_value(text, "oauth_token"), None);
+        assert_eq!(yaml_value(text, "user").as_deref(), Some("hubot"));
     }
 
     #[test]

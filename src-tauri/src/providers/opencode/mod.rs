@@ -203,6 +203,11 @@ impl OpenCodeProvider {
                         now,
                     ));
                 }
+                // A sign-in or subscription problem is something the user can fix; a broken local
+                // database usually is not.
+                Err(
+                    go_error @ (OpenCodeError::InvalidAuth | OpenCodeError::GoSubscriptionRequired),
+                ) => return Err(go_error),
                 _ => return Err(error),
             },
         };

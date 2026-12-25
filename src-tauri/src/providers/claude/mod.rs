@@ -141,7 +141,7 @@ use self::{
     },
     client::ClaudeClient,
     local_usage::scan_local_usage,
-    mapper::map_usage,
+    mapper::{format_plan, map_usage},
     resets::ResetGrantStatus,
 };
 use crate::providers::{log_usage::scan_or_cached_usage, reset_claim::ResetClaimOutcome};
@@ -427,7 +427,7 @@ impl ClaudeProvider {
         if credential.inference_only {
             return Ok(ProviderSnapshot {
                 provider_id: self.provider_id().into(),
-                plan: plan_name(credential),
+                plan: format_plan(&credential.oauth),
                 quotas: Vec::new(),
                 value_metrics: Vec::new(),
                 status_metrics: Vec::new(),
@@ -444,7 +444,7 @@ impl ClaudeProvider {
             );
             return Ok(ProviderSnapshot {
                 provider_id: self.provider_id().into(),
-                plan: plan_name(credential),
+                plan: format_plan(&credential.oauth),
                 quotas: Vec::new(),
                 value_metrics: Vec::new(),
                 status_metrics: Vec::new(),
@@ -465,6 +465,7 @@ impl ClaudeProvider {
             let retry = until.signed_duration_since(now).num_seconds().max(0) as u64;
             if let Some(mut snapshot) = self.last_good.lock().ok().and_then(|value| value.clone()) {
                 snapshot.usage = usage;
+                snapshot.warnings = warnings;
                 snapshot.warnings.push(
                     "Claude live usage is rate limited; showing the last successful limits.".into(),
                 );
@@ -478,7 +479,7 @@ impl ClaudeProvider {
             ));
             return Ok(ProviderSnapshot {
                 provider_id: self.provider_id().into(),
-                plan: plan_name(credential),
+                plan: format_plan(&credential.oauth),
                 quotas: Vec::new(),
                 value_metrics: Vec::new(),
                 status_metrics: Vec::new(),
@@ -508,6 +509,7 @@ impl ClaudeProvider {
             }
             if let Some(mut snapshot) = self.last_good.lock().ok().and_then(|value| value.clone()) {
                 snapshot.usage = usage;
+                snapshot.warnings = warnings;
                 snapshot.warnings.push(format!(
                     "Claude live usage is rate limited; retrying in about {}.",
                     retry_minutes(retry)
@@ -522,7 +524,7 @@ impl ClaudeProvider {
             ));
             return Ok(ProviderSnapshot {
                 provider_id: self.provider_id().into(),
-                plan: plan_name(credential),
+                plan: format_plan(&credential.oauth),
                 quotas: Vec::new(),
                 value_metrics: Vec::new(),
                 status_metrics: Vec::new(),
@@ -788,16 +790,6 @@ fn retry_minutes(retry_seconds: u64) -> String {
     )
 }
 
-fn plan_name(credential: &ClaudeCredential) -> Option<String> {
-    credential.oauth.subscription_type.as_ref().map(|value| {
-        let mut chars = value.chars();
-        chars
-            .next()
-            .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
-            .unwrap_or_default()
-    })
-}
-
 impl crate::providers::UsageProvider for ClaudeProvider {
     fn definition(&self) -> ProviderDefinition {
         self.definition.clone()
@@ -881,7 +873,7 @@ mod tests {
 
     use super::{
         accounts::{self, ClaudeAccount, ClaudeAccountDiscovery},
-        auth::load_candidates,
+        auth::{load_candidates, ClaudeCredentialGeneration},
         auth::{ClaudeCredentialScope, ClaudeOAuthConfig},
         client::ClaudeClient,
         definition, definition_for, rate_limit_notice, runtime_configs, ClaudeError,
@@ -1258,6 +1250,80 @@ mod tests {
         assert_eq!(cooling_down.notices[0].id, "rateLimited");
         assert!(provider.rate_limited_until.lock().unwrap().is_some());
         server.finish();
+    }
+
+    #[test]
+    fn the_plan_keeps_its_multiplier_without_live_quotas() {
+        let directory = tempdir().unwrap();
+        let provider = scoped_provider(directory.path());
+        let path = directory.path().join("account/.credentials.json");
+        let credential = |scope: &str| {
+            format!(
+                r#"{{"claudeAiOauth":{{"accessToken":"token","subscriptionType":"max","rateLimitTier":"default_claude_max_5x","scopes":["{scope}"]}}}}"#
+            )
+        };
+        fs::write(&path, credential("user:profile")).unwrap();
+        let server = test_http::serve(1, |_| Response::new(429, ""));
+        let config = ClaudeOAuthConfig::new(&server.url);
+
+        let rate_limited = provider.refresh_inner_with_config(&config).unwrap();
+        let cooling_down = provider.refresh_inner_with_config(&config).unwrap();
+        server.finish();
+        fs::write(&path, credential("user:inference")).unwrap();
+        let usage_only = provider.refresh_inner_with_config(&config).unwrap();
+        let mut environment_token = load_candidates(&provider.credential_scope).remove(0);
+        environment_token.inference_only = true;
+        let inference_only = provider
+            .refresh_candidate(
+                &environment_token,
+                &config,
+                Utc::now(),
+                &provider.pricing.current(),
+                &ClaudeCredentialGeneration::from_candidates(&[]),
+            )
+            .unwrap();
+
+        for snapshot in [rate_limited, cooling_down, usage_only, inference_only] {
+            assert_eq!(snapshot.plan.as_deref(), Some("Max 5x"));
+        }
+    }
+
+    #[test]
+    fn rate_limited_limits_carry_the_warnings_of_this_refresh() {
+        let directory = tempdir().unwrap();
+        let provider = scoped_provider(directory.path());
+        let mut responses = [
+            Response::new(200, r#"{"five_hour":{"utilization":5}}"#),
+            Response::new(200, "{}"),
+            Response::new(429, ""),
+        ]
+        .into_iter();
+        let server = test_http::serve(3, move |_| responses.next().unwrap());
+        let config = ClaudeOAuthConfig::new(&server.url);
+
+        provider.refresh_inner_with_config(&config).unwrap();
+        provider
+            .last_good
+            .lock()
+            .unwrap()
+            .as_mut()
+            .unwrap()
+            .warnings = vec!["stale".into()];
+        // Without its log cache table, the local history scan fails.
+        rusqlite::Connection::open(directory.path().join("quotametro.db"))
+            .unwrap()
+            .execute("DROP TABLE log_file_cache", [])
+            .unwrap();
+        let rate_limited = provider.refresh_inner_with_config(&config).unwrap();
+        let cooling_down = provider.refresh_inner_with_config(&config).unwrap();
+        server.finish();
+
+        for snapshot in [rate_limited, cooling_down] {
+            assert_eq!(snapshot.quotas[0].used_percent, 5.0);
+            assert_eq!(snapshot.warnings.len(), 2, "{:?}", snapshot.warnings);
+            assert!(snapshot.warnings[0].contains("usage history could not be refreshed"));
+            assert!(snapshot.warnings[1].contains("rate limited"));
+        }
     }
 
     #[test]

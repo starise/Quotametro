@@ -115,10 +115,7 @@ pub fn map_usage(
         }
     }
     Ok(ClaudeMappedUsage {
-        plan: format_plan(
-            credentials.subscription_type.as_deref(),
-            credentials.rate_limit_tier.as_deref(),
-        ),
+        plan: format_plan(credentials),
         quotas,
         value_metrics,
     })
@@ -210,8 +207,8 @@ pub(super) fn reset_date(value: &Value) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp_millis((seconds * 1000.0) as i64)
 }
 
-fn format_plan(subscription: Option<&str>, tier: Option<&str>) -> Option<String> {
-    let subscription = subscription?.trim();
+pub(super) fn format_plan(credentials: &ClaudeOAuth) -> Option<String> {
+    let subscription = credentials.subscription_type.as_deref()?.trim();
     if subscription.is_empty() {
         return None;
     }
@@ -227,7 +224,7 @@ fn format_plan(subscription: Option<&str>, tier: Option<&str>) -> Option<String>
         })
         .collect::<Vec<_>>()
         .join(" ");
-    if let Some(multiplier) = tier.and_then(|tier| {
+    if let Some(multiplier) = credentials.rate_limit_tier.as_deref().and_then(|tier| {
         tier.split(|character: char| !character.is_ascii_alphanumeric())
             .find(|part| part.ends_with('x') && part[..part.len() - 1].parse::<u32>().is_ok())
     }) {

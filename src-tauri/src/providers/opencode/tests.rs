@@ -840,6 +840,40 @@ fn absent_and_unreadable_sources_map_to_distinct_safe_categories() {
 }
 
 #[test]
+fn unreadable_database_does_not_hide_an_actionable_go_error() {
+    for (status, body, expected) in [
+        (401, r#"{"type":"error"}"#, OpenCodeError::InvalidAuth),
+        (
+            403,
+            r#"{"error":{"type":"EntitlementError"}}"#,
+            OpenCodeError::GoSubscriptionRequired,
+        ),
+        (
+            429,
+            r#"{"type":"error"}"#,
+            OpenCodeError::DatabaseUnreadable,
+        ),
+    ] {
+        let directory = tempdir().unwrap();
+        fs::write(
+            directory.path().join("auth.json"),
+            r#"{"opencode-go":{"type":"api","key":"secret-key"}}"#,
+        )
+        .unwrap();
+        fs::write(directory.path().join("opencode.db"), b"corrupt").unwrap();
+        let url = crate::providers::test_http::serve_once(status, &[], body);
+        let provider = OpenCodeProvider::with_dependencies(
+            OpenCodePaths::for_data_directory(directory.path().to_path_buf()),
+            test_client(&url),
+            pricing_store(directory.path()),
+            now(),
+        );
+
+        assert_eq!(provider.refresh_snapshot().unwrap_err(), expected);
+    }
+}
+
+#[test]
 fn account_usage_endpoint_populates_quotas_without_local_history() {
     let directory = tempdir().unwrap();
     fs::write(
