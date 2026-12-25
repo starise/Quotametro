@@ -333,6 +333,14 @@ pub fn run() {
         .setup(|app| {
             logging::init(logging::default_log_path(), models::LogLevel::Info);
 
+            #[cfg(target_os = "linux")]
+            if let Err(error) = xdg_autostart::repair_entry() {
+                app_warn!(
+                    "config",
+                    "launch at login entry could not be repaired: {error}"
+                );
+            }
+
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 
