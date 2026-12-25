@@ -3,10 +3,10 @@ use tauri::{AppHandle, Manager};
 use crate::{
     desktop_integration::DesktopIntegration,
     window::{
-        finish_native_panel_resize, fit_panel_to_content as fit_native_panel_to_content,
-        hide_main_window, lock_native_panel_resize_axis, panel_height_bounds, panel_resize_edge,
-        prepare_native_panel_resize, set_manual_panel_height, PanelHeightBounds, PanelHeightMode,
-        PanelResizeEdge, PanelResizeSession, MAIN_WINDOW,
+        fit_panel_to_content as fit_native_panel_to_content, hide_main_window,
+        lock_native_panel_resize_axis, main_window, panel_height_bounds, panel_resize_edge,
+        prepare_native_panel_resize, quit, set_manual_panel_height, PanelHeightBounds,
+        PanelHeightMode, PanelResizeEdge, PanelResizeSession, MAIN_WINDOW,
     },
 };
 
@@ -14,10 +14,7 @@ use crate::{
 pub fn dismiss_main_window(app: AppHandle) {
     let integration = app.state::<DesktopIntegration>();
     if integration.exits_on_close() {
-        if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-            finish_native_panel_resize(&window);
-        }
-        app.exit(0);
+        quit(&app);
     } else if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         hide_main_window(&window);
     }
@@ -25,9 +22,7 @@ pub fn dismiss_main_window(app: AppHandle) {
 
 #[tauri::command]
 pub fn get_panel_resize_edge(app: AppHandle) -> Result<PanelResizeEdge, String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or("Quotametro window is unavailable.")?;
+    let window = main_window(&app)?;
     panel_resize_edge(&window)
 }
 
@@ -38,9 +33,7 @@ pub fn get_panel_height_mode(app: AppHandle) -> PanelHeightMode {
 
 #[tauri::command]
 pub fn fit_panel_to_content(app: AppHandle, height: u32) -> Result<bool, String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or("Quotametro window is unavailable.")?;
+    let window = main_window(&app)?;
     fit_native_panel_to_content(&window, height.max(1))
 }
 
@@ -52,40 +45,29 @@ pub fn set_panel_height_automatic(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn get_panel_height_bounds(app: AppHandle) -> Result<PanelHeightBounds, String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or("Quotametro window is unavailable.")?;
+    let window = main_window(&app)?;
     panel_height_bounds(&window)
 }
 
 #[tauri::command]
 pub fn set_panel_height_manual(app: AppHandle, adjustment: Option<i32>) -> Result<(), String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or("Quotametro window is unavailable.")?;
+    let window = main_window(&app)?;
     set_manual_panel_height(&window, adjustment)
 }
 
 #[tauri::command]
 pub fn begin_panel_resize(app: AppHandle) -> Result<PanelResizeEdge, String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or("Quotametro window is unavailable.")?;
+    let window = main_window(&app)?;
     prepare_native_panel_resize(&window)
 }
 
 #[tauri::command]
 pub fn lock_panel_resize_axis(app: AppHandle) -> Result<(), String> {
-    let window = app
-        .get_webview_window(MAIN_WINDOW)
-        .ok_or("Quotametro window is unavailable.")?;
+    let window = main_window(&app)?;
     lock_native_panel_resize_axis(&window)
 }
 
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-        finish_native_panel_resize(&window);
-    }
-    app.exit(0);
+    quit(&app);
 }

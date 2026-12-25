@@ -8,8 +8,8 @@ use std::{
 
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
-use tauri_plugin_updater::{Error as UpdaterError, Update, UpdaterExt};
-use tokio::sync::Mutex;
+use tauri_plugin_updater::{Error as UpdaterError, Update, Updater, UpdaterExt};
+use tokio::sync::{Mutex, MutexGuard};
 
 use crate::child_process::background_command;
 
@@ -18,6 +18,30 @@ const RELEASE_URL: &str = "https://github.com/starise/Quotametro/releases/latest
 #[derive(Default)]
 pub struct UpdateCoordinator {
     operation: Mutex<()>,
+}
+
+impl UpdateCoordinator {
+    fn begin(&self) -> Result<MutexGuard<'_, ()>, UpdateFailure> {
+        self.operation.try_lock().map_err(|_| {
+            UpdateFailure::new(
+                "busy",
+                "Another update operation is already running.",
+                "Wait for it to finish, then try again.",
+                true,
+            )
+        })
+    }
+}
+
+fn updater(app: &AppHandle) -> Result<Updater, UpdateFailure> {
+    app.updater().map_err(|_| {
+        UpdateFailure::new(
+            "not_configured",
+            "Automatic updates are not configured in this build.",
+            "Download the latest version from the release page.",
+            false,
+        )
+    })
 }
 
 #[derive(Debug, Serialize)]
@@ -176,31 +200,12 @@ pub async fn check_for_updates(
     coordinator: State<'_, UpdateCoordinator>,
 ) -> Result<UpdateStatus, UpdateFailure> {
     crate::app_info!("updates", "update check started");
-    let _operation = coordinator.operation.try_lock().map_err(|_| {
-        UpdateFailure::new(
-            "busy",
-            "Another update operation is already running.",
-            "Wait for it to finish, then try again.",
-            true,
-        )
-    })?;
+    let _operation = coordinator.begin()?;
     let current_version = app.package_info().version.to_string();
-    let update = app
-        .updater()
-        .map_err(|_| {
-            UpdateFailure::new(
-                "not_configured",
-                "Automatic updates are not configured in this build.",
-                "Download the latest version from the release page.",
-                false,
-            )
-        })?
-        .check()
-        .await
-        .map_err(|error| {
-            crate::app_warn!("updates", "update check failed: {error}");
-            classify_updater_error(&error, "check for updates")
-        })?;
+    let update = updater(&app)?.check().await.map_err(|error| {
+        crate::app_warn!("updates", "update check failed: {error}");
+        classify_updater_error(&error, "check for updates")
+    })?;
     crate::app_info!(
         "updates",
         "update check finished ({})",
@@ -210,23 +215,13 @@ pub async fn check_for_updates(
             "up to date"
         }
     );
-    Ok(match update {
-        Some(update) => UpdateStatus {
-            available: true,
-            current_version,
-            version: Some(update.version),
-            body: update.body,
-            installable: supports_in_app_install(),
-            release_url: RELEASE_URL,
-        },
-        None => UpdateStatus {
-            available: false,
-            current_version,
-            version: None,
-            body: None,
-            installable: supports_in_app_install(),
-            release_url: RELEASE_URL,
-        },
+    Ok(UpdateStatus {
+        available: update.is_some(),
+        current_version,
+        version: update.as_ref().map(|update| update.version.clone()),
+        body: update.and_then(|update| update.body),
+        installable: supports_in_app_install(),
+        release_url: RELEASE_URL,
     })
 }
 
@@ -244,24 +239,8 @@ pub async fn install_update(
             false,
         ));
     }
-    let _operation = coordinator.operation.try_lock().map_err(|_| {
-        UpdateFailure::new(
-            "busy",
-            "Another update operation is already running.",
-            "Wait for it to finish, then try again.",
-            true,
-        )
-    })?;
-    let update = app
-        .updater()
-        .map_err(|_| {
-            UpdateFailure::new(
-                "not_configured",
-                "Automatic updates are not configured in this build.",
-                "Download the latest version from the release page.",
-                false,
-            )
-        })?
+    let _operation = coordinator.begin()?;
+    let update = updater(&app)?
         .check()
         .await
         .map_err(|error| classify_updater_error(&error, "check for updates"))?

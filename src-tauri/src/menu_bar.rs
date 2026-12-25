@@ -22,18 +22,57 @@ const STACKED_VALUE_SIZE: f32 = 17.0;
 const STACKED_BASELINES: [f32; 2] = [15.0, 32.0];
 const FONT_SOURCE: &[u8] = include_bytes!("../assets/fonts/Poppins-SemiBold.ttf");
 
-const CLAUDE_ICON: &str = include_str!("../../src/assets/provider-icons/claude.svg");
-const CODEX_ICON: &str = include_str!("../../src/assets/provider-icons/codex.svg");
-const COPILOT_ICON: &str = include_str!("../../src/assets/provider-icons/copilot.svg");
-const CURSOR_ICON: &str = include_str!("../../src/assets/provider-icons/cursor.svg");
-const DEVIN_ICON: &str = include_str!("../../src/assets/provider-icons/devin.svg");
-const ANTIGRAVITY_ICON: &str = include_str!("../../src/assets/provider-icons/antigravity.svg");
-const GROK_ICON: &str = include_str!("../../src/assets/provider-icons/grok.svg");
-const OPENCODE_ICON: &str = include_str!("../../src/assets/provider-icons/opencode.svg");
-const OPENROUTER_ICON: &str = include_str!("../../src/assets/provider-icons/openrouter.svg");
-const ZAI_ICON: &str = include_str!("../../src/assets/provider-icons/zai.svg");
-const KIMI_ICON: &str = include_str!("../../src/assets/provider-icons/kimi.svg");
-const MINIMAX_ICON: &str = include_str!("../../src/assets/provider-icons/minimax.svg");
+/// Provider family and its bundled mark.
+const PROVIDER_MARKS: [(&str, &str); 12] = [
+    (
+        "claude",
+        include_str!("../../src/assets/provider-icons/claude.svg"),
+    ),
+    (
+        "codex",
+        include_str!("../../src/assets/provider-icons/codex.svg"),
+    ),
+    (
+        "copilot",
+        include_str!("../../src/assets/provider-icons/copilot.svg"),
+    ),
+    (
+        "cursor",
+        include_str!("../../src/assets/provider-icons/cursor.svg"),
+    ),
+    (
+        "devin",
+        include_str!("../../src/assets/provider-icons/devin.svg"),
+    ),
+    (
+        "antigravity",
+        include_str!("../../src/assets/provider-icons/antigravity.svg"),
+    ),
+    (
+        "grok",
+        include_str!("../../src/assets/provider-icons/grok.svg"),
+    ),
+    (
+        "opencode",
+        include_str!("../../src/assets/provider-icons/opencode.svg"),
+    ),
+    (
+        "openrouter",
+        include_str!("../../src/assets/provider-icons/openrouter.svg"),
+    ),
+    (
+        "zai",
+        include_str!("../../src/assets/provider-icons/zai.svg"),
+    ),
+    (
+        "kimi",
+        include_str!("../../src/assets/provider-icons/kimi.svg"),
+    ),
+    (
+        "minimax",
+        include_str!("../../src/assets/provider-icons/minimax.svg"),
+    ),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextGroup {
@@ -262,40 +301,14 @@ fn draw_provider_icon(pixmap: &mut Pixmap, provider_id: &str, x: f32) {
 }
 
 fn provider_path(provider_id: &str) -> Option<&'static Path> {
-    fn parsed(source: &'static str, slot: &'static OnceLock<Path>) -> &'static Path {
-        slot.get_or_init(|| {
-            parse_svg_path(source)
-                .unwrap_or_else(|error| panic!("invalid bundled provider SVG: {error}"))
-        })
-    }
-
-    static CLAUDE: OnceLock<Path> = OnceLock::new();
-    static CODEX: OnceLock<Path> = OnceLock::new();
-    static COPILOT: OnceLock<Path> = OnceLock::new();
-    static CURSOR: OnceLock<Path> = OnceLock::new();
-    static DEVIN: OnceLock<Path> = OnceLock::new();
-    static ANTIGRAVITY: OnceLock<Path> = OnceLock::new();
-    static GROK: OnceLock<Path> = OnceLock::new();
-    static OPENCODE: OnceLock<Path> = OnceLock::new();
-    static OPENROUTER: OnceLock<Path> = OnceLock::new();
-    static ZAI: OnceLock<Path> = OnceLock::new();
-    static KIMI: OnceLock<Path> = OnceLock::new();
-    static MINIMAX: OnceLock<Path> = OnceLock::new();
-    match crate::providers::provider_family(provider_id) {
-        "claude" => Some(parsed(CLAUDE_ICON, &CLAUDE)),
-        "codex" => Some(parsed(CODEX_ICON, &CODEX)),
-        "copilot" => Some(parsed(COPILOT_ICON, &COPILOT)),
-        "cursor" => Some(parsed(CURSOR_ICON, &CURSOR)),
-        "devin" => Some(parsed(DEVIN_ICON, &DEVIN)),
-        "antigravity" => Some(parsed(ANTIGRAVITY_ICON, &ANTIGRAVITY)),
-        "grok" => Some(parsed(GROK_ICON, &GROK)),
-        "opencode" => Some(parsed(OPENCODE_ICON, &OPENCODE)),
-        "openrouter" => Some(parsed(OPENROUTER_ICON, &OPENROUTER)),
-        "zai" => Some(parsed(ZAI_ICON, &ZAI)),
-        "kimi" => Some(parsed(KIMI_ICON, &KIMI)),
-        "minimax" => Some(parsed(MINIMAX_ICON, &MINIMAX)),
-        _ => None,
-    }
+    static PATHS: [OnceLock<Path>; PROVIDER_MARKS.len()] =
+        [const { OnceLock::new() }; PROVIDER_MARKS.len()];
+    let family = crate::providers::provider_family(provider_id);
+    let index = PROVIDER_MARKS.iter().position(|(id, _)| *id == family)?;
+    Some(PATHS[index].get_or_init(|| {
+        parse_svg_path(PROVIDER_MARKS[index].1)
+            .unwrap_or_else(|error| panic!("invalid bundled provider SVG: {error}"))
+    }))
 }
 
 fn parse_svg_path(source: &str) -> Result<Path, String> {

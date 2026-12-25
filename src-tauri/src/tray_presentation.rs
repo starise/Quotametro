@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use tauri::{image::Image, AppHandle};
+use tauri::AppHandle;
 
 #[cfg(any(not(target_os = "macos"), test))]
 use crate::pacing::{quota_status, QuotaStatus};
@@ -42,12 +42,6 @@ enum MacMenuBarIcon {
     Mark,
     Text(Vec<crate::menu_bar::TextGroup>),
     Bars(Vec<f64>),
-}
-
-#[cfg(any(target_os = "macos", test))]
-#[derive(Debug, Clone, PartialEq)]
-struct MacMenuBarPresentation {
-    icon: MacMenuBarIcon,
 }
 
 pub fn update(
@@ -102,69 +96,44 @@ pub fn update(
 fn mac_menu_bar_presentation(
     groups: &[TrayGroup],
     style: crate::models::MenuBarStyle,
-) -> MacMenuBarPresentation {
+) -> MacMenuBarIcon {
     match style {
         crate::models::MenuBarStyle::Text => {
             let text_groups = text_groups(groups);
-            MacMenuBarPresentation {
-                icon: if text_groups.is_empty() {
-                    MacMenuBarIcon::Mark
-                } else {
-                    MacMenuBarIcon::Text(text_groups)
-                },
+            if text_groups.is_empty() {
+                MacMenuBarIcon::Mark
+            } else {
+                MacMenuBarIcon::Text(text_groups)
             }
         }
         crate::models::MenuBarStyle::Bars => {
             let fractions = bar_fractions(groups);
-            MacMenuBarPresentation {
-                icon: if fractions.is_empty() {
-                    MacMenuBarIcon::Mark
-                } else {
-                    MacMenuBarIcon::Bars(fractions)
-                },
+            if fractions.is_empty() {
+                MacMenuBarIcon::Mark
+            } else {
+                MacMenuBarIcon::Bars(fractions)
             }
         }
     }
 }
 
 #[cfg(target_os = "macos")]
-fn apply_mac_menu_bar_presentation(
-    tray: &tauri::tray::TrayIcon,
-    presentation: MacMenuBarPresentation,
-) {
-    match presentation.icon {
-        MacMenuBarIcon::Mark => {
-            // An empty value explicitly clears stale native text before the fallback mark is shown.
-            if tray.set_title(Some("")).is_err() {
-                crate::app_warn!("tray", "macOS menu bar title clear failed");
-            }
-            if tray.set_icon_templated(Some(mac_mark_icon())).is_err() {
-                crate::app_warn!("tray", "macOS menu bar icon update failed");
-            }
-        }
+fn apply_mac_menu_bar_presentation(tray: &tauri::tray::TrayIcon, presentation: MacMenuBarIcon) {
+    // An empty value clears stale native text, so no old value remains beside the new icon.
+    if tray.set_title(Some("")).is_err() {
+        crate::app_warn!("tray", "macOS menu bar title clear failed");
+    }
+    let icon = match presentation {
+        MacMenuBarIcon::Mark => tray_icon::menu_bar_template(),
+        // Text is one template strip image (provider marks + values), matching the single native
+        // status-item ownership model while allowing each provider to keep its visual identity.
         MacMenuBarIcon::Text(groups) => {
-            // Text is one template strip image (provider marks + values), matching the single native
-            // status-item ownership model while allowing each provider to keep its visual identity.
-            if tray.set_title(Some("")).is_err() {
-                crate::app_warn!("tray", "macOS menu bar title clear failed");
-            }
-            let icon = crate::menu_bar::text_icon(&groups).unwrap_or_else(mac_mark_icon);
-            if tray.set_icon_templated(Some(icon)).is_err() {
-                crate::app_warn!("tray", "macOS menu bar icon update failed");
-            }
+            crate::menu_bar::text_icon(&groups).unwrap_or_else(tray_icon::menu_bar_template)
         }
-        MacMenuBarIcon::Bars(fractions) => {
-            // Clear Text before installing Bars so no stale value can remain beside the compact glyph.
-            if tray.set_title(Some("")).is_err() {
-                crate::app_warn!("tray", "macOS menu bar title clear failed");
-            }
-            if tray
-                .set_icon_templated(Some(crate::menu_bar::bar_icon(&fractions)))
-                .is_err()
-            {
-                crate::app_warn!("tray", "macOS menu bar icon update failed");
-            }
-        }
+        MacMenuBarIcon::Bars(fractions) => crate::menu_bar::bar_icon(&fractions),
+    };
+    if tray.set_icon_templated(Some(icon)).is_err() {
+        crate::app_warn!("tray", "macOS menu bar icon update failed");
     }
 }
 
@@ -261,6 +230,14 @@ fn tray_metric(
             .map(|quota| {
                 #[cfg(any(not(target_os = "macos"), test))]
                 let status = quota_status(quota, now);
+                let word = match display {
+                    UsageDisplay::Used => "used",
+                    UsageDisplay::Left => "left",
+                };
+                let displayed = |used_fraction: f64| match display {
+                    UsageDisplay::Used => used_fraction,
+                    UsageDisplay::Left => 1.0 - used_fraction,
+                };
                 if quota.format == QuotaFormat::Count {
                     if let (Some(used), Some(limit)) = (quota.used_value, quota.limit_value) {
                         let used_fraction = (limit > 0.0).then(|| (used / limit).clamp(0.0, 1.0));
@@ -268,19 +245,12 @@ fn tray_metric(
                             UsageDisplay::Used => used,
                             UsageDisplay::Left => (limit - used).max(0.0),
                         };
-                        let word = match display {
-                            UsageDisplay::Used => "used",
-                            UsageDisplay::Left => "left",
-                        };
                         let unit = quota.unit.as_deref().unwrap_or("requests");
                         return TrayMetric {
                             value: format!("{value:.0}"),
                             detail: format!("{} {value:.0} {unit} {word}", quota.label),
                             gauge: used_fraction.map(|used_fraction| TrayGauge {
-                                display_fraction: match display {
-                                    UsageDisplay::Used => used_fraction,
-                                    UsageDisplay::Left => 1.0 - used_fraction,
-                                },
+                                display_fraction: displayed(used_fraction),
                                 #[cfg(any(not(target_os = "macos"), test))]
                                 status,
                             }),
@@ -288,15 +258,8 @@ fn tray_metric(
                     }
                 }
                 let used_fraction = (quota.used_percent / 100.0).clamp(0.0, 1.0);
-                let display_fraction = match display {
-                    UsageDisplay::Used => used_fraction,
-                    UsageDisplay::Left => 1.0 - used_fraction,
-                };
+                let display_fraction = displayed(used_fraction);
                 let percent = display_fraction * 100.0;
-                let word = match display {
-                    UsageDisplay::Used => "used",
-                    UsageDisplay::Left => "left",
-                };
                 TrayMetric {
                     value: format!("{percent:.0}%"),
                     detail: format!("{} {percent:.0}% {word}", quota.label),
@@ -392,21 +355,23 @@ fn format_money(number: f64, decimals: usize, currency: Option<&str>) -> String 
 }
 
 fn format_tray_value(value: &MetricValue) -> String {
-    let number = match value.kind {
-        MetricValueKind::Dollars => format_money(value.number, 0, value.currency.as_deref()),
-        MetricValueKind::Count => format_tokens(value.number.max(0.0) as u64),
-    };
-    value
-        .label
-        .as_deref()
-        .map(|label| format!("{number} {label}"))
-        .unwrap_or(number)
+    format_value(value, 0, |count| format_tokens(count.max(0.0) as u64))
 }
 
 fn format_detail_value(value: &MetricValue) -> String {
+    format_value(value, 2, |count| format!("{count:.0}"))
+}
+
+fn format_value(
+    value: &MetricValue,
+    money_decimals: usize,
+    format_count: fn(f64) -> String,
+) -> String {
     let number = match value.kind {
-        MetricValueKind::Dollars => format_money(value.number, 2, value.currency.as_deref()),
-        MetricValueKind::Count => format!("{:.0}", value.number),
+        MetricValueKind::Dollars => {
+            format_money(value.number, money_decimals, value.currency.as_deref())
+        }
+        MetricValueKind::Count => format_count(value.number),
     };
     value
         .label
@@ -440,17 +405,10 @@ fn format_tokens(tokens: u64) -> String {
     }
 }
 
-/// The macOS menu bar mark: a monochrome template of the micro mark that follows the menu bar
-/// appearance.
-#[cfg(any(target_os = "macos", test))]
-fn mac_mark_icon() -> Image<'static> {
-    tray_icon::menu_bar_template()
-}
-
 /// The tray icon shown when no pinned metric has a gauge.
 #[cfg(not(target_os = "macos"))]
-fn fallback_icon() -> Image<'static> {
-    Image::from_bytes(include_bytes!("../icons/32x32.png"))
+fn fallback_icon() -> tauri::image::Image<'static> {
+    tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))
         .expect("bundled tray fallback icon must be a valid PNG")
 }
 
@@ -524,9 +482,8 @@ mod tests {
     };
 
     use super::{
-        bar_fractions, format_tokens, mac_mark_icon, mac_menu_bar_presentation, primary_gauge,
-        resolved_groups, text_groups, MacMenuBarIcon, MacMenuBarPresentation, TrayGauge, TrayGroup,
-        TrayMetric,
+        bar_fractions, format_tokens, mac_menu_bar_presentation, primary_gauge, resolved_groups,
+        text_groups, MacMenuBarIcon, TrayGauge, TrayGroup, TrayMetric,
     };
     use crate::{pacing::QuotaStatus, service::UsageViewState};
 
@@ -577,10 +534,10 @@ mod tests {
     #[test]
     fn mac_menu_bar_mark_is_the_monochrome_micro_template() {
         assert_eq!(
-            mac_menu_bar_presentation(&[], crate::models::MenuBarStyle::Bars).icon,
+            mac_menu_bar_presentation(&[], crate::models::MenuBarStyle::Bars),
             MacMenuBarIcon::Mark
         );
-        let image = mac_mark_icon();
+        let image = crate::tray_icon::menu_bar_template();
         let size = image.width() as usize;
         assert_eq!((image.width(), image.height()), (36, 36));
         let pixels = image.rgba().as_chunks::<4>().0;
@@ -651,18 +608,14 @@ mod tests {
 
         assert_eq!(
             mac_menu_bar_presentation(&groups, crate::models::MenuBarStyle::Text),
-            MacMenuBarPresentation {
-                icon: MacMenuBarIcon::Text(vec![crate::menu_bar::TextGroup {
-                    provider_id: "codex".into(),
-                    values: vec!["75%".into()],
-                }]),
-            }
+            MacMenuBarIcon::Text(vec![crate::menu_bar::TextGroup {
+                provider_id: "codex".into(),
+                values: vec!["75%".into()],
+            }])
         );
         assert_eq!(
             mac_menu_bar_presentation(&groups, crate::models::MenuBarStyle::Bars),
-            MacMenuBarPresentation {
-                icon: MacMenuBarIcon::Bars(vec![0.75]),
-            }
+            MacMenuBarIcon::Bars(vec![0.75])
         );
     }
 
@@ -676,9 +629,7 @@ mod tests {
                 gauge: None,
             }],
         }];
-        let fallback = MacMenuBarPresentation {
-            icon: MacMenuBarIcon::Mark,
-        };
+        let fallback = MacMenuBarIcon::Mark;
 
         assert_eq!(
             mac_menu_bar_presentation(&[], crate::models::MenuBarStyle::Text),
