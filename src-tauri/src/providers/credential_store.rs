@@ -33,11 +33,6 @@ pub fn read_generic_password(service: &str, account: &str) -> Result<Option<Vec<
 }
 
 #[cfg(target_os = "macos")]
-pub fn read_owned_password(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
-    read_generic_password(service, account)
-}
-
-#[cfg(target_os = "macos")]
 pub fn write_generic_password(service: &str, account: &str, value: &[u8]) -> Result<(), String> {
     security_framework::passwords::set_generic_password(service, account, value)
         .map_err(|_| "The macOS Keychain could not be updated.".into())
@@ -132,11 +127,6 @@ pub fn generic_password_service_exists(
 }
 
 #[cfg(target_os = "windows")]
-pub fn read_owned_password(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
-    read_generic_password(service, account)
-}
-
-#[cfg(target_os = "windows")]
 pub fn write_generic_password(_service: &str, _account: &str, _value: &[u8]) -> Result<(), String> {
     Err("Quotametro does not overwrite credentials owned by another Windows application.".into())
 }
@@ -204,16 +194,6 @@ pub fn delete_generic_password(service: &str, account: &str) -> Result<(), Strin
     }
 }
 
-#[cfg(target_os = "windows")]
-pub fn delete_owned_password(service: &str, account: &str) -> Result<(), String> {
-    delete_generic_password(service, account)
-}
-
-#[cfg(target_os = "macos")]
-pub fn delete_owned_password(service: &str, account: &str) -> Result<(), String> {
-    delete_generic_password(service, account)
-}
-
 #[cfg(target_os = "linux")]
 pub fn read_generic_password(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
     use std::collections::HashMap;
@@ -267,11 +247,6 @@ pub fn generic_password_service_exists(
         let _ = sender.send(result);
     });
     receiver.recv_timeout(timeout).ok().flatten()
-}
-
-#[cfg(target_os = "linux")]
-pub fn read_owned_password(service: &str, account: &str) -> Result<Option<Vec<u8>>, String> {
-    read_generic_password(service, account)
 }
 
 #[cfg(target_os = "linux")]
@@ -350,11 +325,6 @@ pub fn delete_generic_password(service: &str, account: &str) -> Result<(), Strin
 }
 
 #[cfg(target_os = "linux")]
-pub fn delete_owned_password(service: &str, account: &str) -> Result<(), String> {
-    delete_generic_password(service, account)
-}
-
-#[cfg(target_os = "linux")]
 fn linux_secret_service_unavailable() -> String {
     "Linux Secret Service is unavailable. Start a Secret Service-compatible keyring, such as GNOME Keyring or KWallet, and try again."
         .into()
@@ -374,11 +344,6 @@ pub fn read_generic_password(_service: &str, _account: &str) -> Result<Option<Ve
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub fn read_owned_password(_service: &str, _account: &str) -> Result<Option<Vec<u8>>, String> {
-    Ok(None)
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub fn write_generic_password(_service: &str, _account: &str, _value: &[u8]) -> Result<(), String> {
     Err("The system credential store is unavailable on this platform.".into())
 }
@@ -390,11 +355,6 @@ pub fn write_owned_password(_service: &str, _account: &str, _value: &[u8]) -> Re
 
 #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
 pub fn delete_generic_password(_service: &str, _account: &str) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
-pub fn delete_owned_password(_service: &str, _account: &str) -> Result<(), String> {
     Ok(())
 }
 
@@ -436,26 +396,26 @@ mod tests {
         );
         let account = "round-trip";
         let result = (|| -> Result<(), String> {
-            super::delete_owned_password(&service, account)?;
+            super::delete_generic_password(&service, account)?;
             super::write_owned_password(&service, account, b"first-value")?;
-            if super::read_owned_password(&service, account)?.as_deref()
+            if super::read_generic_password(&service, account)?.as_deref()
                 != Some(b"first-value".as_slice())
             {
                 return Err("The first credential round-trip value did not match.".into());
             }
             super::write_owned_password(&service, account, b"second-value")?;
-            if super::read_owned_password(&service, account)?.as_deref()
+            if super::read_generic_password(&service, account)?.as_deref()
                 != Some(b"second-value".as_slice())
             {
                 return Err("The updated credential round-trip value did not match.".into());
             }
             Ok(())
         })();
-        let cleanup = super::delete_owned_password(&service, account);
+        let cleanup = super::delete_generic_password(&service, account);
 
         result.unwrap();
         cleanup.unwrap();
-        assert!(super::read_owned_password(&service, account)
+        assert!(super::read_generic_password(&service, account)
             .unwrap()
             .is_none());
     }

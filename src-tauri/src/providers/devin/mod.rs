@@ -125,15 +125,6 @@ impl DevinProvider {
         self.refresh_auth_candidates(self.auth.load_candidates())
     }
 
-    #[cfg(test)]
-    fn refresh_candidates(
-        &self,
-        credentials: Option<DevinAuth>,
-        app_auth: Option<DevinAuth>,
-    ) -> Result<ProviderSnapshot, DevinError> {
-        self.refresh_auth_candidates(credentials.into_iter().chain(app_auth))
-    }
-
     fn refresh_auth_candidates(
         &self,
         candidates: impl IntoIterator<Item = DevinAuth>,

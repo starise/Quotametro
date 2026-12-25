@@ -1,8 +1,8 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
-use crate::providers::json::number;
+use crate::models::{QuotaWindow, ValueMetric};
+use crate::providers::json::{bool_value, millis_time, non_empty, number};
 
 use super::DevinError;
 
@@ -41,13 +41,9 @@ fn map_user_status(
         .and_then(bool_value)
         == Some(true);
 
-    let daily_reset = (!hide_daily)
-        .then(|| {
-            plan_status
-                .and_then(|status| status.get("dailyQuotaResetAtUnix"))
-                .and_then(unix_seconds)
-        })
-        .flatten();
+    let daily_reset = plan_status
+        .and_then(|status| status.get("dailyQuotaResetAtUnix"))
+        .and_then(unix_seconds);
     let weekly_reset = plan_status
         .and_then(|status| status.get("weeklyQuotaResetAtUnix"))
         .and_then(unix_seconds);
@@ -102,19 +98,11 @@ fn map_user_status(
         .map(|micros| micros.max(0.0) / 1_000_000.0);
     let value_metrics = balance
         .map(|balance| {
-            vec![ValueMetric {
-                id: "extraUsageBalance".into(),
-                label: "Extra Usage Balance".into(),
-                values: vec![MetricValue {
-                    number: balance,
-                    kind: MetricValueKind::Dollars,
-                    label: None,
-                    estimated: false,
-                    currency: None,
-                }],
-                expiries_at: Vec::new(),
-                resets: Vec::new(),
-            }]
+            vec![ValueMetric::dollars(
+                "extraUsageBalance",
+                "Extra Usage Balance",
+                balance,
+            )]
         })
         .unwrap_or_default();
 
@@ -152,46 +140,15 @@ fn quota(
     resets_at: Option<DateTime<Utc>>,
     period_seconds: u64,
 ) -> QuotaWindow {
-    QuotaWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: (100.0 - remaining).clamp(0.0, 100.0),
+    QuotaWindow::percent(
+        id,
+        label,
+        (100.0 - remaining).clamp(0.0, 100.0),
         resets_at,
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    }
+    )
 }
 
 fn unix_seconds(value: &Value) -> Option<DateTime<Utc>> {
-    let seconds = number(value)?;
-    let milliseconds = seconds * 1_000.0;
-    if milliseconds < i64::MIN as f64 || milliseconds > i64::MAX as f64 {
-        return None;
-    }
-    DateTime::from_timestamp_millis(milliseconds.trunc() as i64)
-}
-
-fn bool_value(value: &Value) -> Option<bool> {
-    if let Some(value) = value.as_bool() {
-        return Some(value);
-    }
-    if let Some(value) = value.as_f64() {
-        return Some(value != 0.0);
-    }
-    match value.as_str()?.trim().to_ascii_lowercase().as_str() {
-        "true" | "1" => Some(true),
-        "false" | "0" => Some(false),
-        _ => None,
-    }
-}
-
-fn non_empty(value: &str) -> Option<String> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| value.to_owned())
+    millis_time(number(value)? * 1_000.0)
 }

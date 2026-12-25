@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::providers::json::{jwt_claims, number};
+use crate::providers::json::{jwt_expiry, non_empty, trimmed};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -72,7 +72,7 @@ impl GrokAuthStore {
             .iter()
             .filter_map(|(entry_key, value)| {
                 let entry = serde_json::from_value::<GrokAuthEntry>(value.clone()).ok()?;
-                let token = trimmed(entry.key.as_deref())?.to_owned();
+                let token = entry.key.as_deref().and_then(trimmed)?.to_owned();
                 Some(GrokAuthState {
                     original_entry: entry.clone(),
                     entry_key: entry_key.clone(),
@@ -91,29 +91,33 @@ impl GrokAuthStore {
     pub fn needs_refresh(&self, state: &GrokAuthState, now: DateTime<Utc>) -> bool {
         let threshold = now + Duration::minutes(REFRESH_BUFFER_MINUTES);
         entry_expiry(&state.entry).is_some_and(|expiry| expiry <= threshold)
-            || token_expiry(&state.token).is_some_and(|expiry| expiry <= threshold)
+            || jwt_expiry(&state.token).is_some_and(|expiry| expiry <= threshold)
     }
 
     pub fn is_expired(&self, state: &GrokAuthState, now: DateTime<Utc>) -> bool {
-        token_expiry(&state.token)
+        jwt_expiry(&state.token)
             .or_else(|| entry_expiry(&state.entry))
             .is_some_and(|expiry| now >= expiry)
     }
 
     pub fn refresh_token<'a>(&self, state: &'a GrokAuthState) -> Option<&'a str> {
-        trimmed(state.entry.refresh_token.as_deref())
-            .or_else(|| trimmed(state.entry.refresh.as_deref()))
+        state
+            .entry
+            .refresh_token
+            .as_deref()
+            .and_then(trimmed)
+            .or_else(|| state.entry.refresh.as_deref().and_then(trimmed))
     }
 
     pub fn client_id(&self, state: &GrokAuthState) -> String {
-        if let Some(value) = trimmed(state.entry.oidc_client_id.as_deref()) {
+        if let Some(value) = state.entry.oidc_client_id.as_deref().and_then(trimmed) {
             return value.to_owned();
         }
         state
             .entry_key
             .rsplit_once("::")
             .map(|(_, suffix)| suffix)
-            .and_then(|value| trimmed(Some(value)))
+            .and_then(trimmed)
             .unwrap_or(DEFAULT_CLIENT_ID)
             .to_owned()
     }
@@ -129,10 +133,10 @@ impl GrokAuthStore {
     ) {
         state.token.clone_from(&access_token);
         state.entry.key = Some(access_token);
-        if let Some(value) = refresh_token.and_then(trimmed_owned) {
+        if let Some(value) = refresh_token.and_then(non_empty) {
             state.entry.refresh_token = Some(value);
         }
-        if let Some(value) = id_token.and_then(trimmed_owned) {
+        if let Some(value) = id_token.and_then(non_empty) {
             state.entry.id_token = Some(value);
         }
         let expiry = expires_in
@@ -140,7 +144,7 @@ impl GrokAuthStore {
             .and_then(|seconds| {
                 now.checked_add_signed(Duration::milliseconds((seconds * 1_000.0).round() as i64))
             })
-            .or_else(|| token_expiry(&state.token))
+            .or_else(|| jwt_expiry(&state.token))
             .unwrap_or_else(|| now + Duration::hours(1));
         state.entry.expires_at = Some(expiry.to_rfc3339_opts(SecondsFormat::Millis, true));
     }
@@ -216,24 +220,13 @@ fn parse_auth_document(text: &str) -> Option<Value> {
 }
 
 fn entry_expiry(entry: &GrokAuthEntry) -> Option<DateTime<Utc>> {
-    trimmed(entry.expires_at.as_deref())
-        .or_else(|| trimmed(entry.expires.as_deref()))
+    entry
+        .expires_at
+        .as_deref()
+        .and_then(trimmed)
+        .or_else(|| entry.expires.as_deref().and_then(trimmed))
         .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
         .map(|value| value.to_utc())
-}
-
-pub fn token_expiry(token: &str) -> Option<DateTime<Utc>> {
-    let seconds = jwt_claims(token)?.get("exp").and_then(number)?;
-    DateTime::from_timestamp(seconds as i64, 0)
-}
-
-fn trimmed(value: Option<&str>) -> Option<&str> {
-    value.map(str::trim).filter(|value| !value.is_empty())
-}
-
-fn trimmed_owned(value: String) -> Option<String> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| value.to_owned())
 }
 
 #[cfg(test)]
@@ -245,7 +238,7 @@ mod tests {
     use serde_json::{json, Value};
     use tempfile::tempdir;
 
-    use super::{token_expiry, GrokAuthStore, DEFAULT_CLIENT_ID};
+    use super::{jwt_expiry, GrokAuthStore, DEFAULT_CLIENT_ID};
     use crate::providers::grok::GrokError;
 
     fn jwt(expiry: i64) -> String {
@@ -296,7 +289,7 @@ mod tests {
         let state = store.load_candidates().unwrap().remove(0);
 
         assert_eq!(
-            token_expiry(&state.token).unwrap().timestamp(),
+            jwt_expiry(&state.token).unwrap().timestamp(),
             (now + Duration::minutes(2)).timestamp()
         );
         assert!(store.needs_refresh(&state, now));

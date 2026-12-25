@@ -4,7 +4,9 @@ use crate::models::ApiKeyStatus;
 use crate::provider_environment::{expand_home, home_directory};
 use zeroize::Zeroizing;
 
-use super::credential_store::{delete_owned_password, read_owned_password, write_owned_password};
+use super::credential_store::{
+    delete_generic_password, read_generic_password, write_owned_password,
+};
 
 const SERVICE: &str = "com.andreabrandi.quotametro.api-key";
 
@@ -47,7 +49,7 @@ struct SystemSecretBackend;
 
 impl SecretBackend for SystemSecretBackend {
     fn read(&self, account: &str) -> Result<Option<SecretBytes>, String> {
-        read_owned_password(SERVICE, account).map(|value| value.map(SecretBytes::new))
+        read_generic_password(SERVICE, account).map(|value| value.map(SecretBytes::new))
     }
 
     fn write(&self, account: &str, value: &[u8]) -> Result<(), String> {
@@ -55,7 +57,7 @@ impl SecretBackend for SystemSecretBackend {
     }
 
     fn delete(&self, account: &str) -> Result<(), String> {
-        delete_owned_password(SERVICE, account)
+        delete_generic_password(SERVICE, account)
     }
 }
 

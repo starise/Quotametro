@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::models::{QuotaFormat, QuotaWindow};
+use crate::models::QuotaWindow;
 
 use super::{client::UsageResponse, OpenCodeError};
 
@@ -64,20 +64,13 @@ fn quota(
         .and_then(Value::as_str)
         .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
         .map(|value| value.with_timezone(&Utc));
-    Ok(QuotaWindow {
-        id: id.into(),
-        label: label.into(),
+    Ok(QuotaWindow::percent(
+        id,
+        label,
         used_percent,
         resets_at,
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    })
+    ))
 }
 
 #[cfg(test)]

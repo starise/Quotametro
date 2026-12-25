@@ -54,6 +54,32 @@ pub struct QuotaWindow {
     pub currency: Option<String>,
 }
 
+impl QuotaWindow {
+    /// A percentage window with no underlying amounts.
+    pub fn percent(
+        id: impl Into<String>,
+        label: impl Into<String>,
+        used_percent: f64,
+        resets_at: Option<DateTime<Utc>>,
+        period_seconds: u64,
+    ) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            used_percent,
+            resets_at,
+            period_seconds,
+            format: QuotaFormat::Percent,
+            used_value: None,
+            limit_value: None,
+            unit: None,
+            estimated: false,
+            source_note: None,
+            currency: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum MetricValueKind {
@@ -75,6 +101,19 @@ pub struct MetricValue {
     pub currency: Option<String>,
 }
 
+impl MetricValue {
+    /// A reported value, not an estimate. An amount is in USD unless a currency is set.
+    pub fn new(number: f64, kind: MetricValueKind, label: Option<&str>) -> Self {
+        Self {
+            number,
+            kind,
+            label: label.map(str::to_owned),
+            estimated: false,
+            currency: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ValueMetric {
@@ -86,6 +125,24 @@ pub struct ValueMetric {
     /// One entry per rate limit reset, when the provider claims each reset by its grant.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resets: Vec<ResetEntry>,
+}
+
+impl ValueMetric {
+    /// A metric with no expiries or resets.
+    pub fn new(id: &str, label: &str, values: Vec<MetricValue>) -> Self {
+        Self {
+            id: id.into(),
+            label: label.into(),
+            values,
+            expiries_at: Vec::new(),
+            resets: Vec::new(),
+        }
+    }
+
+    pub fn dollars(id: &str, label: &str, amount: f64) -> Self {
+        let value = MetricValue::new(amount, MetricValueKind::Dollars, None);
+        Self::new(id, label, vec![value])
+    }
 }
 
 /// A rate limit reset the user can pick, with the grant a claim names.

@@ -5,7 +5,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior};
 use serde_json::Value;
 
 use crate::providers::credential_store::{read_generic_password, write_generic_password};
-use crate::providers::json::{jwt_claims, number};
+use crate::providers::json::{jwt_claims, jwt_expiry, non_empty};
 
 use super::CursorError;
 
@@ -58,7 +58,7 @@ impl CursorAuthState {
         let current_access = current.access_token.as_deref();
         token_subject(access).is_some_and(|subject| {
             token_subject(current_access).as_deref() == Some(subject.as_str())
-        }) && access.and_then(token_expiration) > current_access.and_then(token_expiration)
+        }) && access.and_then(jwt_expiry) > current_access.and_then(jwt_expiry)
     }
 
     pub fn has_local_credentials() -> bool {
@@ -68,7 +68,7 @@ impl CursorAuthState {
     pub fn needs_refresh(&self, now: DateTime<Utc>) -> bool {
         self.access_token
             .as_deref()
-            .and_then(token_expiration)
+            .and_then(jwt_expiry)
             .is_none_or(|expires| expires - now <= Duration::minutes(REFRESH_BUFFER_MINUTES))
     }
 
@@ -280,16 +280,6 @@ fn keychain_accounts() -> Vec<String> {
 
 pub fn token_subject(token: Option<&str>) -> Option<String> {
     jwt_claims(token?)?.get("sub")?.as_str().and_then(non_empty)
-}
-
-fn token_expiration(token: &str) -> Option<DateTime<Utc>> {
-    let seconds = jwt_claims(token)?.get("exp").and_then(number)?;
-    DateTime::from_timestamp(seconds as i64, 0)
-}
-
-fn non_empty(value: impl AsRef<str>) -> Option<String> {
-    let value = value.as_ref().trim();
-    (!value.is_empty()).then(|| value.to_owned())
 }
 
 fn state_database_paths() -> Vec<PathBuf> {

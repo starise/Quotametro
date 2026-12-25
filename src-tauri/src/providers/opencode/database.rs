@@ -9,6 +9,7 @@ use rusqlite::{types::ValueRef, Connection, OpenFlags, Row};
 use serde_json::Value;
 
 use crate::pricing::ModelPricing;
+use crate::providers::json::non_empty;
 
 use super::record::{
     parse_message, parse_part, ParsedMessage, ParsedPart, UsageRecord, EPOCH_MILLISECONDS_THRESHOLD,
@@ -432,9 +433,4 @@ fn row_i64(row: &Row<'_>, index: usize) -> Option<i64> {
         ValueRef::Text(value) => std::str::from_utf8(value).ok()?.parse().ok(),
         _ => None,
     }
-}
-
-fn non_empty(value: impl AsRef<str>) -> Option<String> {
-    let value = value.as_ref().trim();
-    (!value.is_empty()).then(|| value.to_owned())
 }

@@ -1,19 +1,18 @@
 use std::time::Duration;
 
-use reqwest::{blocking::Client, StatusCode, Url};
-use serde_json::Value;
+use reqwest::{
+    blocking::{Client, RequestBuilder},
+    Url,
+};
 
 use super::CopilotError;
+use crate::providers::http::{self, HttpError};
+
+pub(super) use crate::providers::http::JsonResponse as CopilotResponse;
 
 const USAGE_URL: &str = "https://api.github.com/copilot_internal/user";
 const ORGS_URL: &str = "https://api.github.com/user/orgs?per_page=100";
 const API_BASE_URL: &str = "https://api.github.com/";
-
-#[derive(Debug)]
-pub(super) struct CopilotResponse {
-    pub(super) status: StatusCode,
-    pub(super) body: Value,
-}
 
 pub(super) struct CopilotClient {
     client: Client,
@@ -33,11 +32,7 @@ impl CopilotClient {
         api_base_url: &str,
         timeout: Duration,
     ) -> Result<Self, CopilotError> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(timeout)
-            .build()
-            .map_err(|_| CopilotError::ConnectionFailed)?;
+        let client = http::client(timeout).map_err(|_| CopilotError::ConnectionFailed)?;
         Url::parse(usage_url).map_err(|_| CopilotError::InvalidResponse)?;
         Url::parse(orgs_url).map_err(|_| CopilotError::InvalidResponse)?;
         Url::parse(api_base_url).map_err(|_| CopilotError::InvalidResponse)?;
@@ -50,8 +45,7 @@ impl CopilotClient {
     }
 
     pub(super) fn fetch_usage(&self, token: &str) -> Result<CopilotResponse, CopilotError> {
-        let started = std::time::Instant::now();
-        let response = self
+        let request = self
             .client
             .get(&self.usage_url)
             .header("Authorization", format!("token {token}"))
@@ -59,19 +53,8 @@ impl CopilotClient {
             .header("Editor-Version", "vscode/1.96.2")
             .header("Editor-Plugin-Version", "copilot-chat/0.26.7")
             .header("User-Agent", "GitHubCopilotChat/0.26.7")
-            .header("X-GitHub-Api-Version", "2025-04-01")
-            .send()
-            .map_err(|_| {
-                crate::app_warn!("http", "copilot usage request failed (transport)");
-                CopilotError::ConnectionFailed
-            })?;
-        crate::app_debug!(
-            "http",
-            "copilot usage HTTP {} ({}ms)",
-            response.status().as_u16(),
-            started.elapsed().as_millis()
-        );
-        response_body(response)
+            .header("X-GitHub-Api-Version", "2025-04-01");
+        send(request, "copilot usage")
     }
 
     pub(super) fn fetch_orgs(
@@ -112,30 +95,14 @@ impl CopilotClient {
         endpoint: &str,
         timeout: Duration,
     ) -> Result<CopilotResponse, CopilotError> {
-        let started = std::time::Instant::now();
-        let response = self
+        let request = self
             .client
             .get(url)
             .header("Authorization", format!("token {token}"))
             .header("Accept", "application/vnd.github+json")
-            .header(
-                "User-Agent",
-                concat!("Quotametro/", env!("CARGO_PKG_VERSION")),
-            )
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .timeout(timeout)
-            .send()
-            .map_err(|_| {
-                crate::app_warn!("http", "copilot {endpoint} request failed (transport)");
-                CopilotError::ConnectionFailed
-            })?;
-        crate::app_debug!(
-            "http",
-            "copilot {endpoint} HTTP {} ({}ms)",
-            response.status().as_u16(),
-            started.elapsed().as_millis()
-        );
-        response_body(response)
+            .timeout(timeout);
+        send(request, &format!("copilot {endpoint}"))
     }
 
     #[cfg(test)]
@@ -149,11 +116,11 @@ impl CopilotClient {
     }
 }
 
-fn response_body(response: reqwest::blocking::Response) -> Result<CopilotResponse, CopilotError> {
-    let status = response.status();
-    let text = response.text().map_err(|_| CopilotError::InvalidResponse)?;
-    let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-    Ok(CopilotResponse { status, body })
+fn send(request: RequestBuilder, label: &str) -> Result<CopilotResponse, CopilotError> {
+    http::send(request, label).map_err(|error| match error {
+        HttpError::Transport { .. } => CopilotError::ConnectionFailed,
+        HttpError::UnreadableBody(_) => CopilotError::InvalidResponse,
+    })
 }
 
 #[cfg(test)]
@@ -178,6 +145,8 @@ mod tests {
         assert!(lower.contains("editor-version: vscode/1.96.2"));
         assert!(lower.contains("editor-plugin-version: copilot-chat/0.26.7"));
         assert!(lower.contains("x-github-api-version: 2025-04-01"));
+        assert!(lower.contains("user-agent: githubcopilotchat/0.26.7"));
+        assert!(!lower.contains("user-agent: quotametro/"));
     }
 
     #[test]
@@ -195,6 +164,10 @@ mod tests {
         assert!(
             request.starts_with("GET /orgs/team%2Fname/settings/billing/usage/summary HTTP/1.1")
         );
+        assert!(request.to_ascii_lowercase().contains(concat!(
+            "user-agent: quotametro/",
+            env!("CARGO_PKG_VERSION")
+        )));
     }
 
     #[test]

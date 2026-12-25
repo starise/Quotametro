@@ -1,8 +1,8 @@
 use chrono::DateTime;
 use serde_json::Value;
 
-use crate::models::{QuotaFormat, QuotaWindow};
-use crate::providers::json::number;
+use crate::models::QuotaWindow;
+use crate::providers::json::{number, trimmed};
 
 const BUCKETS: [(&str, &str, &str, u64); 4] = [
     ("gemini-5h", "geminiPro", "Session", 5 * 60 * 60),
@@ -134,25 +134,13 @@ fn quota_window(
     resets_at: Option<chrono::DateTime<chrono::Utc>>,
     period_seconds: u64,
 ) -> QuotaWindow {
-    QuotaWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: ((1.0 - remaining.clamp(0.0, 1.0)) * 100.0).round(),
+    QuotaWindow::percent(
+        id,
+        label,
+        ((1.0 - remaining.clamp(0.0, 1.0)) * 100.0).round(),
         resets_at,
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    }
-}
-
-fn trimmed(value: &str) -> Option<&str> {
-    let value = value.trim();
-    (!value.is_empty()).then_some(value)
+    )
 }
 
 #[cfg(test)]

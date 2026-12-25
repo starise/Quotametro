@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use serde_json::Value;
 
+use crate::providers::json::non_empty;
 use crate::{
     models::{MetricValue, MetricValueKind, ResetEntry, ValueMetric},
     providers::reset_claim::ResetClaimOutcome,
@@ -101,7 +102,10 @@ impl ResetGrantStatus {
                     .filter_map(Value::as_str)
                     .map(str::to_owned)
                     .collect(),
-                grant_type: non_empty_text(grant.get("type")),
+                grant_type: grant
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .and_then(non_empty),
                 usable_now: grant.get("usable_now").and_then(Value::as_bool),
                 paused: grant.get("paused").and_then(Value::as_bool) == Some(true),
             });
@@ -109,7 +113,10 @@ impl ResetGrantStatus {
         Some(Self {
             eligible: block.get("eligible").and_then(Value::as_bool) == Some(true),
             grants,
-            next_grant_id: non_empty_text(block.get("next_grant_id")),
+            next_grant_id: block
+                .get("next_grant_id")
+                .and_then(Value::as_str)
+                .and_then(non_empty),
         })
     }
 
@@ -156,28 +163,13 @@ impl ResetGrantStatus {
         expiries_at.sort();
         // A stable sort keeps grants that share an expiry in the order Anthropic listed them.
         resets.sort_by_key(|entry| entry.expires_at);
+        let available = MetricValue::new(count as f64, MetricValueKind::Count, Some("available"));
         ValueMetric {
-            id: "rateLimitResets".into(),
-            label: "Rate Limit Resets".into(),
-            values: vec![MetricValue {
-                number: count as f64,
-                kind: MetricValueKind::Count,
-                label: Some("available".into()),
-                estimated: false,
-                currency: None,
-            }],
             expiries_at,
             resets,
+            ..ValueMetric::new("rateLimitResets", "Rate Limit Resets", vec![available])
         }
     }
-}
-
-fn non_empty_text(value: Option<&Value>) -> Option<String> {
-    value
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty())
-        .map(str::to_owned)
 }
 
 /// Grant ids seen so far look like `full-reset-2611`.
