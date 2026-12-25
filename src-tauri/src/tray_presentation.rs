@@ -395,8 +395,10 @@ fn usage_metric(label: &str, period: Option<&UsagePeriod>) -> Option<TrayMetric>
 }
 
 fn format_tokens(tokens: u64) -> String {
-    // From 999,950 on, one decimal of thousands would round up to "1000.0K".
-    if tokens >= 999_950 {
+    // The unit follows the rounded number: from 999.95 of a unit, one decimal reads "1000.0".
+    if tokens >= 999_950_000 {
+        format!("{:.1}B", tokens as f64 / 1_000_000_000.0)
+    } else if tokens >= 999_950 {
         format!("{:.1}M", tokens as f64 / 1_000_000.0)
     } else if tokens >= 1_000 {
         format!("{:.1}K", tokens as f64 / 1_000.0)
@@ -878,6 +880,10 @@ mod tests {
         assert_eq!(format_tokens(999_949), "999.9K");
         assert_eq!(format_tokens(999_950), "1.0M");
         assert_eq!(format_tokens(2_500_000), "2.5M");
+        assert_eq!(format_tokens(999_949_999), "999.9M");
+        assert_eq!(format_tokens(999_950_000), "1.0B");
+        assert_eq!(format_tokens(1_000_000_000), "1.0B");
+        assert_eq!(format_tokens(12_000_000_000), "12.0B");
     }
 
     #[test]

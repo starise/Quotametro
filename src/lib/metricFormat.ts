@@ -110,10 +110,11 @@ export function totalSpendRingCenter(value: number, metric: AppSettings['totalSp
     return { primary: formatMetricNumber(value, 'dollars', 'row'), unit: 'MTok' };
   }
   const magnitude = Math.abs(value);
-  if (magnitude >= 1_000_000_000) {
+  // The unit follows the rounded number: from 999.95 of a unit, one decimal reads "1,000".
+  if (magnitude >= 999_950_000) {
     return { primary: rowNumberFormatter.format(value / 1_000_000_000), unit: 'billion' };
   }
-  if (magnitude >= 1_000_000) {
+  if (magnitude >= 999_950) {
     return { primary: rowNumberFormatter.format(value / 1_000_000), unit: 'million' };
   }
   if (magnitude >= 1_000) {
