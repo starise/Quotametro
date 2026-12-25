@@ -520,4 +520,32 @@ mod tests {
     fn recorded_space_shortcut_is_accepted_by_the_parser() {
         assert!("Ctrl+Space".parse::<Shortcut>().is_ok());
     }
+
+    #[test]
+    fn recorded_punctuation_names_are_accepted_by_the_parser() {
+        use tauri_plugin_global_shortcut::Code;
+
+        for (name, code) in [
+            (";", Code::Semicolon),
+            ("=", Code::Equal),
+            (",", Code::Comma),
+            ("-", Code::Minus),
+            (".", Code::Period),
+            ("/", Code::Slash),
+            ("`", Code::Backquote),
+            ("[", Code::BracketLeft),
+            ("\\", Code::Backslash),
+            ("]", Code::BracketRight),
+            ("'", Code::Quote),
+        ] {
+            let shortcut = format!("Ctrl+Shift+{name}").parse::<Shortcut>();
+            assert_eq!(shortcut.expect(name).key, code, "{name}");
+        }
+        for name in ["Unidentified", "Dead"] {
+            assert!(
+                format!("Ctrl+{name}").parse::<Shortcut>().is_err(),
+                "{name}"
+            );
+        }
+    }
 }

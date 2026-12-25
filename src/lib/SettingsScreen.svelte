@@ -87,6 +87,36 @@
       logActionError = "Couldn't reveal the log file.";
     }
   }
+  // The punctuation the shortcut parser knows: its name, what Shift types on a US keyboard, its
+  // physical key (`event.code`) and its Windows virtual key (`event.keyCode`).
+  const punctuationKeys: [string, string, string, number][] = [
+    [';', ':', 'Semicolon', 186],
+    ['=', '+', 'Equal', 187],
+    [',', '<', 'Comma', 188],
+    ['-', '_', 'Minus', 189],
+    ['.', '>', 'Period', 190],
+    ['/', '?', 'Slash', 191],
+    ['`', '~', 'Backquote', 192],
+    ['[', '{', 'BracketLeft', 219],
+    ['\\', '|', 'Backslash', 220],
+    [']', '}', 'BracketRight', 221],
+    ["'", '"', 'Quote', 222],
+  ];
+  // Windows registers a virtual key, macOS a physical key, and X11 the first key that has the
+  // character, so each platform takes the name from a different source.
+  function punctuationKey(event: KeyboardEvent) {
+    const match = punctuationKeys.find(([name, shifted, code, virtualKey]) => {
+      if (platform === 'windows') return event.keyCode === virtualKey;
+      if (platform === 'macos') return event.code === code;
+      // X11 shortcuts cannot include AltGr, and X11 can find ' on another key (V on Italian).
+      if (name === "'" || event.getModifierState('AltGraph')) return false;
+      // Away from its US position, a Shift character does not tell what else its key types.
+      return event.key === name || (event.shiftKey && event.key === shifted && event.code === code);
+    });
+    if (match) return match[0];
+    // The parser would read this character as the name of some other key, so make it reject.
+    if (punctuationKeys.some(([name]) => name === event.key)) return 'Unidentified';
+  }
   function record(event: KeyboardEvent) {
     if (!recording) return;
     if (event.key === 'Tab') {
@@ -121,9 +151,8 @@
         ? event.code.slice(5)
         : event.code === 'Space'
           ? event.code
-          : event.key.length === 1
-            ? event.key.toUpperCase()
-            : event.key;
+          : (!event.code.startsWith('Numpad') && punctuationKey(event)) ||
+            (event.key.length === 1 ? event.key.toUpperCase() : event.key);
     patch({ globalShortcut: [...modifiers, key].join('+') });
     recording = false;
   }
