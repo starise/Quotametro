@@ -1,3 +1,4 @@
+import { FLAME_ICON_PATH } from './iconPaths';
 import {
   fillTrendDays,
   formatMetricValue,
@@ -5,7 +6,7 @@ import {
   formatUsageCost,
   totalSpendRingCenter,
 } from './metricFormat';
-import type { ProviderCatalogIndex } from './metrics';
+import { hasEstimatedValue, type ProviderCatalogIndex } from './metrics';
 import { presentQuota } from './pacing';
 import {
   providerFamily,
@@ -33,6 +34,11 @@ const CARD_GUTTER = 5;
 const CARD_RADIUS = 12;
 const ROW_HORIZONTAL_PADDING = 14;
 const HEADER_HEIGHT = 22;
+const FLAME_SIZE = 12;
+const FLAME_GAP = 3;
+const ESTIMATE_NOTE = 'estimated';
+const ESTIMATE_GAP = 6;
+const ESTIMATE_FONT = '11px system-ui';
 
 export const TOTAL_SPEND_PERIOD_LABELS = ['Today', 'Yesterday', '30 Days'] as const;
 export const TOTAL_SPEND_GEOMETRY = {
@@ -64,8 +70,11 @@ export type ShareRow =
       fillPercent: number;
       severity: 'normal' | 'caution' | 'critical';
       paceLabel: string | null;
+      runsOut: boolean;
+      paceTickPercent: number | null;
+      estimated: boolean;
     }
-  | { kind: 'text'; label: string; value: string; condensed: boolean }
+  | { kind: 'text'; label: string; value: string; condensed: boolean; estimated?: boolean }
   | { kind: 'trend'; label: string; daily: DailyUsage[] };
 
 interface SharePalette {
@@ -145,6 +154,7 @@ export function buildProviderShareRows(
                 .join(' · ')
             : 'No data',
           condensed: previousTextSection === metric.section,
+          estimated: hasEstimatedValue(valueMetric),
         });
         previousTextSection = metric.section;
         continue;
@@ -157,6 +167,9 @@ export function buildProviderShareRows(
           fillPercent: 0,
           severity: 'normal',
           paceLabel: null,
+          runsOut: false,
+          paceTickPercent: null,
+          estimated: false,
         });
       }
       previousTextSection = null;
@@ -200,6 +213,7 @@ export function buildProviderShareRows(
               .join(' · ')
           : 'No data',
         condensed: previousTextSection === metric.section,
+        estimated: hasEstimatedValue(valueMetric),
       });
       previousTextSection = metric.section;
       continue;
@@ -340,6 +354,9 @@ function quotaShareRow(
     fillPercent: row.fillPercent,
     severity: row.severity,
     paceLabel: row.paceLabel,
+    runsOut: row.runsOut,
+    paceTickPercent: row.paceTickPercent,
+    estimated: quota.estimated,
   };
 }
 
@@ -438,15 +455,25 @@ function drawShareRow(
   const left = OUTER_PADDING + ROW_HORIZONTAL_PADDING;
   const right = SHARE_CARD_WIDTH - OUTER_PADDING - ROW_HORIZONTAL_PADDING;
   if (row.kind === 'quota') {
+    context.font = '12px system-ui';
+    const paceTextWidth = row.paceLabel ? context.measureText(row.paceLabel).width : 0;
+    const flameWidth = row.runsOut ? FLAME_SIZE + (row.paceLabel ? FLAME_GAP : 0) : 0;
+    const paceWidth = paceTextWidth + flameWidth;
+    const labelRoom =
+      right - left - (paceWidth ? paceWidth + 8 : 0) - estimateNoteWidth(context, row.estimated);
     context.fillStyle = palette.text;
     context.font = '600 13px system-ui';
-    fitText(context, row.label, left, top + 23, row.paceLabel ? 150 : right - left);
+    drawRowLabel(context, palette, row.label, row.estimated, left, top + 23, labelRoom);
     if (row.paceLabel) {
       context.fillStyle = palette.secondary;
       context.font = '12px system-ui';
       context.textAlign = 'right';
       context.fillText(row.paceLabel, right, top + 23);
       context.textAlign = 'left';
+    }
+    if (row.runsOut) {
+      const x = right - paceWidth;
+      fillPath(context, FLAME_ICON_PATH, x, top + 12, FLAME_SIZE / 24, palette.critical);
     }
     drawRoundedRect(context, left, top + 31, right - left, 5, 3, palette.track);
     const fillWidth = Math.max(
@@ -461,6 +488,12 @@ function drawShareRow(
             ? palette.caution
             : palette.healthy;
       drawRoundedRect(context, left, top + 31, fillWidth, 5, Math.min(3, fillWidth / 2), fill);
+    }
+    if (row.paceTickPercent !== null) {
+      // 2px wide and centred on the even pace, but never past either end of the bar.
+      const center = left + ((right - left) * row.paceTickPercent) / 100;
+      const x = Math.min(right - 2, Math.max(left, center - 1));
+      drawRoundedRect(context, x, top + 29, 2, 9, 1, palette.secondary);
     }
     context.fillStyle = palette.text;
     context.font = '500 12px system-ui';
@@ -482,11 +515,49 @@ function drawShareRow(
   const baseline = top + (row.condensed ? 15 : 17);
   context.fillStyle = palette.text;
   context.font = '600 12px system-ui';
-  fitText(context, row.label, left, baseline, 112);
+  const labelEnd = drawRowLabel(
+    context,
+    palette,
+    row.label,
+    row.estimated ?? false,
+    left,
+    baseline,
+    112,
+  );
+  context.fillStyle = palette.text;
   context.font = '12px system-ui';
   context.textAlign = 'right';
-  fitTextRight(context, row.value, right, baseline, 178);
+  fitTextRight(context, row.value, right, baseline, Math.min(178, right - labelEnd - 8));
   context.textAlign = 'left';
+}
+
+function estimateNoteWidth(context: CanvasRenderingContext2D, estimated: boolean) {
+  if (!estimated) return 0;
+  context.font = ESTIMATE_FONT;
+  return ESTIMATE_GAP + context.measureText(ESTIMATE_NOTE).width;
+}
+
+/**
+ * Draws a row label in the current font, then "estimated" when the amount is one: the image has
+ * no tooltip to carry the dashboard's estimate icon. Returns where the drawn text ends.
+ */
+function drawRowLabel(
+  context: CanvasRenderingContext2D,
+  palette: SharePalette,
+  label: string,
+  estimated: boolean,
+  x: number,
+  baseline: number,
+  maxLabelWidth: number,
+) {
+  const text = ellipsize(context, label, maxLabelWidth);
+  context.fillText(text, x, baseline);
+  const labelEnd = x + context.measureText(text).width;
+  if (!estimated) return labelEnd;
+  const noteWidth = estimateNoteWidth(context, estimated);
+  context.fillStyle = palette.secondary;
+  context.fillText(ESTIMATE_NOTE, labelEnd + ESTIMATE_GAP, baseline);
+  return labelEnd + noteWidth;
 }
 
 function drawTrend(
@@ -651,9 +722,20 @@ function drawProviderMark(
   const path = providerIconPath(providerId);
   if (!path || typeof Path2D === 'undefined') return;
   const placement = providerIconPlacement(providerId, x, y, size);
+  fillPath(context, path, placement.x, placement.y, placement.scale, color);
+}
+
+function fillPath(
+  context: CanvasRenderingContext2D,
+  path: string,
+  x: number,
+  y: number,
+  scale: number,
+  color: string,
+) {
   context.save();
-  context.translate(placement.x, placement.y);
-  context.scale(placement.scale, placement.scale);
+  context.translate(x, y);
+  context.scale(scale, scale);
   context.fillStyle = color;
   context.fill(new Path2D(path));
   context.restore();

@@ -1,20 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { codexState, providerCatalogIndex, settingsState } from '../test/appFixtures';
 import { required } from '../test/required';
+import { FLAME_ICON_PATH } from './iconPaths';
 import { ProviderCatalogIndex } from './metrics';
 import {
   buildProviderShareRows,
   providerIconPlacement,
   providerShareCardHeight,
+  renderProviderShareCard,
   renderTotalSpendShareCard,
   SHARE_CARD_SCALE,
   SHARE_CARD_WIDTH,
+  type ShareRow,
   TOTAL_SPEND_GEOMETRY,
   totalSpendShareCardHeight,
 } from './shareCard';
 import { ringSectorPath, spendRingArcs } from './spendRing';
 import totalSpendSource from './TotalSpend.svelte?raw';
-import type { ProviderLayout, ProviderSnapshot, QuotaWindow } from './types';
+import type { AppSettings, ProviderLayout, ProviderSnapshot, QuotaWindow } from './types';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -41,6 +44,57 @@ function sessionRow(quota: Partial<QuotaWindow>, elapsed: number | null = null) 
     settingsState.settings,
     NOW,
   )[0];
+}
+
+/** A canvas that records what is drawn; every character is 6px wide. */
+function stubCanvas() {
+  const drawn: string[] = [];
+  const texts: { text: string; start: number; end: number; y: number }[] = [];
+  const context = {
+    scale: vi.fn(),
+    fillRect: vi.fn(),
+    beginPath: vi.fn(),
+    roundRect: vi.fn(),
+    fill: vi.fn(),
+    save: vi.fn(),
+    restore: vi.fn(),
+    translate: vi.fn(),
+    arc: vi.fn(),
+    moveTo: vi.fn(),
+    lineTo: vi.fn(),
+    quadraticCurveTo: vi.fn(),
+    closePath: vi.fn(),
+    stroke: vi.fn(),
+    measureText: (value: string) => ({ width: value.length * 6 }),
+    fillText: (value: string, x: number, y: number) => {
+      const width = value.length * 6;
+      const start =
+        context.textAlign === 'right'
+          ? x - width
+          : context.textAlign === 'center'
+            ? x - width / 2
+            : x;
+      drawn.push(value);
+      texts.push({ text: value, start, end: start + width, y });
+    },
+    textAlign: 'left',
+    textBaseline: 'alphabetic',
+    fillStyle: '',
+    strokeStyle: '',
+    font: '',
+    lineWidth: 1,
+    lineCap: 'butt',
+  };
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    context as unknown as CanvasRenderingContext2D,
+  );
+  vi.stubGlobal(
+    'Path2D',
+    class {
+      constructor(readonly d: string) {}
+    },
+  );
+  return { context, drawn, texts };
 }
 
 describe('share card matches the dashboard', () => {
@@ -133,6 +187,153 @@ describe('share card matches the dashboard', () => {
     expect(trend.kind === 'trend' && trend.daily.map((point) => point.tokens)).toEqual(
       Array.from({ length: 30 }, (_, index) => ({ 0: 129, 27: 102, 29: 100 })[index] ?? 0),
     );
+  });
+});
+
+describe('share card markers', () => {
+  // The card content spans x = 30 to 330; the first quota bar starts at y = 86.
+  const LEFT = 30;
+  const RIGHT = 330;
+
+  function quotaRow(
+    quota: Partial<QuotaWindow>,
+    elapsed: number | null = 0.5,
+    settings: Partial<AppSettings> = {},
+  ) {
+    const snapshot = structuredClone(required(codexState.snapshot));
+    const base = { ...snapshot.quotas[0], ...quota };
+    snapshot.quotas[0] = {
+      ...base,
+      resetsAt:
+        elapsed === null
+          ? null
+          : new Date(NOW + base.periodSeconds * 1000 * (1 - elapsed)).toISOString(),
+    };
+    return buildProviderShareRows(
+      providerCatalogIndex,
+      snapshot,
+      settingsState.settings.providers[0],
+      { ...settingsState.settings, ...settings },
+      NOW,
+    )[0];
+  }
+
+  function draw(rows: ShareRow[]) {
+    const canvas = stubCanvas();
+    renderProviderShareCard(providerCatalogIndex, { providerId: 'codex', plan: null, rows });
+    const flames = canvas.context.fill.mock.calls.filter(([path]) => path?.d === FLAME_ICON_PATH);
+    // The first row puts its flame 12px below the row top, at y = 55.
+    const flameStarts = canvas.context.translate.mock.calls
+      .filter(([, y]) => y === 67)
+      .map(([x]) => x as number);
+    const ticks = canvas.context.roundRect.mock.calls.filter(
+      ([, , width, height]) => width === 2 && height === 9,
+    );
+    const text = (value: string) => required(canvas.texts.find((item) => item.text === value));
+    return { ...canvas, flames, flameStarts, ticks, text };
+  }
+
+  it.each([
+    { name: 'running out before the reset', usedPercent: 60, elapsed: 0.5, flames: 1 },
+    { name: 'spent', usedPercent: 100, elapsed: 0.5, flames: 1 },
+    { name: 'close to the limit', usedPercent: 46, elapsed: 0.5, flames: 0 },
+    { name: 'healthy', usedPercent: 30, elapsed: 0.5, flames: 0 },
+    { name: 'without a projection', usedPercent: 95, elapsed: null, flames: 0 },
+  ])('draws the flame only for a quota $name', ({ usedPercent, elapsed, flames }) => {
+    expect(draw([quotaRow({ usedPercent }, elapsed)]).flames).toHaveLength(flames);
+  });
+
+  it('puts the flame beside the pace text', () => {
+    const card = draw([quotaRow({ usedPercent: 60 })]);
+    const pace = required(card.texts.find((item) => item.text.startsWith('Limit ')));
+
+    expect(pace.end).toBe(RIGHT);
+    expect(card.flameStarts).toEqual([pace.start - 15]);
+  });
+
+  it('draws the flame alone when the run-out time lands on the reset', () => {
+    const card = draw([quotaRow({ usedPercent: 50 })]);
+
+    expect(card.flames).toHaveLength(1);
+    expect(card.flameStarts).toEqual([RIGHT - 12]);
+  });
+
+  it.each([
+    { usageDisplay: 'left' as const, x: LEFT + 0.75 * 300 - 1 },
+    { usageDisplay: 'used' as const, x: LEFT + 0.25 * 300 - 1 },
+  ])('puts the even-pace tick on the $usageDisplay scale', ({ usageDisplay, x }) => {
+    const card = draw([quotaRow({ usedPercent: 30 }, 0.25, { usageDisplay })]);
+
+    expect(card.ticks).toEqual([[x, 84, 2, 9, 1]]);
+  });
+
+  it('keeps the tick inside the bar at the end of the period', () => {
+    const card = draw([quotaRow({ usedPercent: 95 }, 1 - 1e-6, { usageDisplay: 'used' })]);
+
+    expect(card.ticks).toEqual([[RIGHT - 2, 84, 2, 9, 1]]);
+  });
+
+  it.each([
+    { name: 'healthy pace, pacing on demand', usedPercent: 30, always: false, ticks: 0 },
+    { name: 'healthy pace, pacing always shown', usedPercent: 30, always: true, ticks: 1 },
+    { name: 'spent quota', usedPercent: 100, always: true, ticks: 0 },
+    { name: 'unused quota', usedPercent: 0, always: true, ticks: 0 },
+  ])('draws the tick like the dashboard: $name', ({ usedPercent, always, ticks }) => {
+    const card = draw([quotaRow({ usedPercent }, 0.5, { alwaysShowPacing: always })]);
+
+    expect(card.ticks).toHaveLength(ticks);
+  });
+
+  it('writes "estimated" after the label of an estimated amount only', () => {
+    const rows = buildProviderShareRows(
+      providerCatalogIndex,
+      required(codexState.snapshot),
+      { ...settingsState.settings.providers[0], expanded: true },
+      settingsState.settings,
+      NOW,
+    );
+    const card = draw(rows);
+    const marks = card.texts.filter((item) => item.text === 'estimated');
+
+    expect(marks).toHaveLength(1);
+    expect(marks[0].y).toBe(card.text('Extra Usage').y);
+    expect(marks[0].start).toBe(card.text('Extra Usage').end + 6);
+  });
+
+  it('writes "estimated" on an estimated quota', () => {
+    expect(draw([quotaRow({ estimated: true })]).drawn).toContain('estimated');
+    expect(draw([quotaRow({ estimated: false })]).drawn).not.toContain('estimated');
+  });
+
+  it('shortens a long quota label before the estimate note, flame, and pace text', () => {
+    const card = draw([
+      quotaRow({
+        label: 'An unreasonably long quota label that cannot possibly fit',
+        usedPercent: 60,
+        estimated: true,
+      }),
+    ]);
+    const label = required(card.texts.find((item) => item.text.startsWith('An unreasonably')));
+
+    expect(label.text).toMatch(/…$/);
+    expect(card.text('estimated').start).toBeGreaterThanOrEqual(label.end);
+    expect(card.flameStarts[0]).toBeGreaterThanOrEqual(card.text('estimated').end + 8);
+  });
+
+  it('shortens the value of an estimated row before it reaches the note', () => {
+    const card = draw([
+      {
+        kind: 'text',
+        label: 'A very long estimated amount label',
+        value: 'an equally long value that needs every pixel it can get',
+        condensed: false,
+        estimated: true,
+      },
+    ]);
+    const value = required(card.texts.find((item) => item.text.startsWith('an equally')));
+
+    expect(value.text).toMatch(/…$/);
+    expect(value.start).toBeGreaterThanOrEqual(card.text('estimated').end + 8);
   });
 });
 
@@ -442,42 +643,7 @@ describe('share card layout', () => {
   });
 
   it('does not add a title, selected-period caption, or marketing footer to Total Spend', () => {
-    const drawn: string[] = [];
-    const context = {
-      scale: vi.fn(),
-      fillRect: vi.fn(),
-      beginPath: vi.fn(),
-      roundRect: vi.fn(),
-      fill: vi.fn(),
-      save: vi.fn(),
-      restore: vi.fn(),
-      translate: vi.fn(),
-      arc: vi.fn(),
-      moveTo: vi.fn(),
-      lineTo: vi.fn(),
-      quadraticCurveTo: vi.fn(),
-      closePath: vi.fn(),
-      stroke: vi.fn(),
-      measureText: (value: string) => ({ width: value.length * 6 }),
-      fillText: (value: string) => drawn.push(value),
-      textAlign: 'left',
-      textBaseline: 'alphabetic',
-      fillStyle: '',
-      strokeStyle: '',
-      font: '',
-      lineWidth: 1,
-      lineCap: 'butt',
-    };
-    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-      context as unknown as CanvasRenderingContext2D,
-    );
-
-    vi.stubGlobal(
-      'Path2D',
-      class {
-        constructor(readonly d: string) {}
-      },
-    );
+    const { context, drawn } = stubCanvas();
 
     const canvas = renderTotalSpendShareCard(providerCatalogIndex, {
       projection: {
