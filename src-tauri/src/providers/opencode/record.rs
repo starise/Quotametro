@@ -153,7 +153,7 @@ pub(super) fn parse_message(
         provider_id,
         model,
         tokens: value.get("tokens").and_then(parse_tokens),
-        cost: stored_cost(value, &["cost", "costUSD"]),
+        cost: stored_cost(value),
     })
 }
 
@@ -166,7 +166,7 @@ pub(super) fn parse_part(value: &Value) -> Option<ParsedPart> {
     }
     Some(ParsedPart {
         tokens: value.get("tokens").and_then(parse_tokens),
-        cost: stored_cost(value, &["cost", "costUSD"]),
+        cost: stored_cost(value),
     })
 }
 
@@ -284,9 +284,9 @@ fn text_at(value: &Value, pointers: &[&str]) -> Option<String> {
 
 fn parse_tokens(value: &Value) -> Option<ParsedTokens> {
     let object = value.as_object()?;
-    let input = integer_at(object, &["input"]);
-    let output = integer_at(object, &["output"]);
-    let reasoning = integer_at(object, &["reasoning"]);
+    let input = integer_at(object, "input");
+    let output = integer_at(object, "output");
+    let reasoning = integer_at(object, "reasoning");
     let cache_read = value
         .pointer("/cache/read")
         .and_then(nonnegative_integer)
@@ -313,10 +313,10 @@ fn parse_tokens(value: &Value) -> Option<ParsedTokens> {
     })
 }
 
-fn integer_at(object: &Map<String, Value>, names: &[&str]) -> u64 {
-    names
-        .iter()
-        .find_map(|name| object.get(*name).and_then(nonnegative_integer))
+fn integer_at(object: &Map<String, Value>, name: &str) -> u64 {
+    object
+        .get(name)
+        .and_then(nonnegative_integer)
         .unwrap_or_default()
 }
 
@@ -326,8 +326,8 @@ fn nonnegative_integer(value: &Value) -> Option<u64> {
         .map(|value| value.min(MAX_TOKEN_VALUE).trunc() as u64)
 }
 
-fn stored_cost(value: &Value, names: &[&str]) -> StoredCost {
-    let Some(value) = names.iter().find_map(|name| value.get(*name)) else {
+fn stored_cost(value: &Value) -> StoredCost {
+    let Some(value) = value.get("cost").or_else(|| value.get("costUSD")) else {
         return StoredCost::Missing;
     };
     match number(value) {

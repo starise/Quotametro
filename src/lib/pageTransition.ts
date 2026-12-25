@@ -6,17 +6,11 @@ interface PageTransitionOptions {
   easing: EasingFunction;
 }
 
-type AppScreen = 'dashboard' | 'customize' | 'settings' | `provider:${string}`;
-
-export function shouldSlideBetweenScreens(from: AppScreen, to: AppScreen) {
-  return from !== to;
-}
-
 export function horizontalPageTransition(
-  _node: Element,
+  node: Element,
   { direction, duration, easing }: PageTransitionOptions,
 ): TransitionConfig {
-  const distance = _node.getBoundingClientRect().width * direction;
+  const distance = node.getBoundingClientRect().width * direction;
   return {
     duration,
     easing,

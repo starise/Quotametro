@@ -320,7 +320,6 @@ pub fn run() {
 
     builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
-        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
@@ -482,8 +481,6 @@ pub fn run() {
             commands::settings::reset_customization,
             commands::settings::reset_all_settings,
             commands::settings::reset_provider_customization,
-            commands::settings::request_notification_permission,
-            commands::settings::open_notification_settings,
             commands::settings::get_log_path,
             commands::settings::open_log_folder,
             commands::window::dismiss_main_window,

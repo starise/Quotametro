@@ -51,9 +51,7 @@ runs:
       shell: bash
       env:
         QUOTAMETRO_SMOKE_ARTIFACT_ROOT: ${{ inputs.artifact-root }}
-        QUOTAMETRO_SMOKE_RELEASE_VALIDATION: ${{ inputs.release-validation }}
       run: >-
         bash "$GITHUB_ACTION_PATH/scripts/linux-packages.sh"
         "$QUOTAMETRO_SMOKE_ARTIFACT_ROOT/appimage"
         "$QUOTAMETRO_SMOKE_ARTIFACT_ROOT/deb"
-        "$QUOTAMETRO_SMOKE_RELEASE_VALIDATION"

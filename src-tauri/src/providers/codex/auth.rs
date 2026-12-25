@@ -39,7 +39,6 @@ enum CredentialsStoreMode {
     File,
     Keyring,
     Auto,
-    Ephemeral,
 }
 
 impl CodexAuthState {
@@ -182,7 +181,6 @@ fn credentials_store_mode(config: &str) -> CredentialsStoreMode {
         return match value.trim_matches(|character| character == '"' || character == '\'') {
             "keyring" => CredentialsStoreMode::Keyring,
             "auto" => CredentialsStoreMode::Auto,
-            "ephemeral" => CredentialsStoreMode::Ephemeral,
             _ => CredentialsStoreMode::File,
         };
     }
@@ -358,7 +356,7 @@ mod tests {
         );
         assert_eq!(
             credentials_store_mode("cli_auth_credentials_store = \"ephemeral\""),
-            CredentialsStoreMode::Ephemeral
+            CredentialsStoreMode::File
         );
         assert_eq!(
             credentials_store_mode("# cli_auth_credentials_store = \"keyring\""),
@@ -381,12 +379,14 @@ mod tests {
             AuthSource::File("a/auth.json".into()),
             AuthSource::File("b/auth.json".into()),
         ];
-        for mode in [CredentialsStoreMode::File, CredentialsStoreMode::Ephemeral] {
-            assert_eq!(
-                source_order(mode, files.clone(), "cli|0123456789abcdef"),
-                file_sources
-            );
-        }
+        assert_eq!(
+            source_order(
+                CredentialsStoreMode::File,
+                files.clone(),
+                "cli|0123456789abcdef"
+            ),
+            file_sources
+        );
         for mode in [CredentialsStoreMode::Keyring, CredentialsStoreMode::Auto] {
             let mut expected = vec![AuthSource::Keyring("cli|0123456789abcdef".into())];
             expected.extend(file_sources.clone());

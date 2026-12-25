@@ -3,7 +3,6 @@ set -euo pipefail
 
 binary="$(realpath "${1:?Linux release binary is required}")"
 tray_host="${2:-unavailable}"
-release_validation="${3:-false}"
 case "${tray_host}" in
   available | unavailable) ;;
   *)
@@ -11,16 +10,8 @@ case "${tray_host}" in
     exit 1
     ;;
 esac
-case "${release_validation}" in
-  true | false) ;;
-  *)
-    echo "Linux release validation must be true or false: ${release_validation}" >&2
-    exit 1
-    ;;
-esac
 test -x "${binary}"
 export QUOTAMETRO_SMOKE_BINARY="${binary}"
-export QUOTAMETRO_SMOKE_RELEASE_VALIDATION="${release_validation}"
 export QUOTAMETRO_SMOKE_TRAY_HOST="${tray_host}"
 
 xvfb-run -a dbus-run-session -- bash -euo pipefail -c '

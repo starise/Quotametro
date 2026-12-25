@@ -8,14 +8,13 @@ use std::{
 
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
-use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 
 use crate::{
-    apply_shortcut_change, autostart_is_enabled, child_process,
+    apply_shortcut_change, autostart_is_enabled,
     desktop_integration::DesktopIntegration,
     models::{AppSettings, SettingsViewState, WindowMode},
-    notifications::{finish_refresh, permission as notification_permission},
+    notifications::finish_refresh,
     pacing::NotificationEvaluator,
     providers::{detect_local_credentials, CredentialProbeResults, ProviderRegistry},
     service::ProviderService,
@@ -597,58 +596,6 @@ pub async fn reset_provider_customization(
 }
 
 #[tauri::command]
-pub fn request_notification_permission(
-    app: AppHandle,
-    settings: State<'_, Arc<SettingsService>>,
-) -> SettingsViewState {
-    crate::app_info!("notifications", "notification permission requested");
-    let error = app
-        .notification()
-        .request_permission()
-        .err()
-        .map(|_| "Notification permission could not be requested.".to_owned());
-    if error.is_some() {
-        crate::app_error!("notifications", "notification permission request failed");
-    }
-    settings.view_state(
-        notification_permission(&app),
-        error,
-        app.state::<DesktopIntegration>().tray_available(),
-        app.state::<DesktopIntegration>().platform_summary(),
-    )
-}
-
-#[tauri::command]
-pub fn open_notification_settings() -> Result<(), String> {
-    #[cfg(target_os = "windows")]
-    let result = child_process::background_command("explorer.exe")
-        .arg("ms-settings:notifications")
-        .spawn();
-    #[cfg(target_os = "macos")]
-    let result = child_process::background_command("open")
-        .arg("x-apple.systempreferences:com.apple.Notifications-Settings.extension")
-        .spawn();
-    #[cfg(target_os = "linux")]
-    let result = [
-        ("gnome-control-center", "notifications"),
-        ("systemsettings", "kcm_notifications"),
-        ("systemsettings5", "kcm_notifications"),
-    ]
-    .into_iter()
-    .find_map(|(program, argument)| {
-        child_process::background_command(program)
-            .arg(argument)
-            .spawn()
-            .ok()
-    })
-    .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::NotFound, "settings unavailable"));
-
-    result
-        .map(|_| ())
-        .map_err(|_| "Notification settings could not be opened on this system.".to_owned())
-}
-
-#[tauri::command]
 pub fn get_log_path() -> String {
     crate::logging::log_path().to_string_lossy().into_owned()
 }
@@ -687,7 +634,6 @@ pub(crate) fn settings_view_state(app: &AppHandle, service: &SettingsService) ->
         }
     }
     let mut state = service.view_state(
-        notification_permission(app),
         integration_error,
         app.state::<DesktopIntegration>().tray_available(),
         app.state::<DesktopIntegration>().platform_summary(),

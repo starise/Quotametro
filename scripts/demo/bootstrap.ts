@@ -205,7 +205,6 @@ const usage: UsageViewState = {
 const settings: SettingsViewState = {
   ...settingsState,
   renamableProviderIds: [],
-  notificationPermission: 'granted',
   settings: {
     ...settingsState.settings,
     knownProviderIds: catalog.providers.map((entry) => entry.id),

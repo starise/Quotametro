@@ -38,9 +38,6 @@ describe('Quotametro dashboard', () => {
   beforeEach(() => {
     resetTauriMocks();
     mockInvoke((command: string, args?: InvokeArgs) => {
-      if (command === 'request_notification_permission')
-        return Promise.resolve({ ...settingsState, notificationPermission: 'granted' });
-      if (command === 'open_notification_settings') return Promise.resolve();
       if (command === 'open_provider_link') return Promise.resolve();
       if (command === 'reset_customization') return Promise.resolve(settingsState);
       if (command === 'reset_all_settings')
@@ -772,7 +769,7 @@ describe('Quotametro dashboard', () => {
     expect(screen.queryByRole('combobox', { name: 'Window Mode' })).not.toBeInTheDocument();
   });
 
-  it('records a global shortcut and requests notification permission', async () => {
+  it('records a global shortcut', async () => {
     render(App);
     await screen.findByText('Plus');
     await fireEvent.click(screen.getByLabelText('Open options'));
@@ -788,15 +785,14 @@ describe('Quotametro dashboard', () => {
     await fireEvent.click(recorder);
     await fireEvent.keyDown(recorder, { key: 'Q', code: 'KeyQ', ctrlKey: true, shiftKey: true });
     await fireEvent.click(screen.getByRole('checkbox', { name: /Almost Out/ }));
-    await waitFor(() => {
+    await waitFor(() =>
       expect(mocks.invoke).toHaveBeenCalledWith(
         'save_app_settings',
         expect.objectContaining({
           settings: expect.objectContaining({ globalShortcut: 'Ctrl+Shift+Q' }),
         }),
-      );
-      expect(mocks.invoke).toHaveBeenCalledWith('request_notification_permission');
-    });
+      ),
+    );
     expect(screen.getByRole('checkbox', { name: /Almost Out/ })).toBeChecked();
   });
 
@@ -885,37 +881,6 @@ describe('Quotametro dashboard', () => {
         mocks.invoke.mock.calls.filter(([command]) => command === 'get_panel_resize_edge').length,
       ).toBeGreaterThanOrEqual(2),
     );
-  });
-
-  it('offers system settings only when enabled notifications are blocked', async () => {
-    mockInvoke((command: string, args?: { settings?: SettingsViewState['settings'] }) => {
-      if (command === 'get_usage_state') return Promise.resolve(liveState);
-      if (command === 'get_app_settings')
-        return Promise.resolve({
-          ...settingsState,
-          notificationPermission: 'denied',
-          settings: {
-            ...settingsState.settings,
-            notifications: { ...settingsState.settings.notifications, almostOut: true },
-          },
-        });
-      if (command === 'save_app_settings')
-        return Promise.resolve({
-          ...settingsState,
-          notificationPermission: 'denied',
-          settings: args?.settings ?? settingsState.settings,
-        });
-      if (command === 'open_notification_settings') return Promise.resolve();
-      return Promise.reject(new Error(`unexpected command ${command}`));
-    });
-
-    render(App);
-    await screen.findByText('Plus');
-    await fireEvent.click(screen.getByLabelText('Open options'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    expect(screen.getByText('Notifications are blocked')).toBeInTheDocument();
-    await fireEvent.click(screen.getByRole('button', { name: 'Open Settings' }));
-    expect(mocks.invoke).toHaveBeenCalledWith('open_notification_settings');
   });
 
   it('preserves cached values and exposes a retryable stale refresh error', async () => {

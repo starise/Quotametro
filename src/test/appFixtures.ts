@@ -317,7 +317,6 @@ export const settingsState: SettingsViewState = {
   settingsRevision: 0,
   accountRevision: 0,
   renamableProviderIds: ['claude', 'codex'],
-  notificationPermission: 'prompt',
   integrationError: null,
   trayAvailable: true,
   platformSummary: null,

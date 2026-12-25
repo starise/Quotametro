@@ -207,7 +207,7 @@ impl CursorProvider {
                     message,
                 )?;
                 let history = self.fetch_usage_history(current_token, now);
-                return Ok(snapshot(mapped, history, Vec::new(), now));
+                return Ok(snapshot(mapped, history, now));
             }
             if PlanUsageFacts::new(&usage).should_try_generic_request_fallback() {
                 if let Ok(mapped) = self.request_based_result(
@@ -216,7 +216,7 @@ impl CursorProvider {
                     "Cursor request-based usage data unavailable. Try again later.",
                 ) {
                     let history = self.fetch_usage_history(current_token, now);
-                    return Ok(snapshot(mapped, history, Vec::new(), now));
+                    return Ok(snapshot(mapped, history, now));
                 }
             }
         }
@@ -246,7 +246,7 @@ impl CursorProvider {
             None => map_live_usage(&usage, plan_name.as_deref(), credits.as_ref(), stripe_cents)?,
         };
         let history = self.fetch_usage_history(current_token, now);
-        Ok(snapshot(mapped, history, Vec::new(), now))
+        Ok(snapshot(mapped, history, now))
     }
 
     /// Unified Cursor, X and Grok accounts draw from one weekly pool instead of the
@@ -475,7 +475,6 @@ impl CursorProvider {
 fn snapshot(
     mapped: mapper::CursorMappedUsage,
     usage: UsageHistory,
-    warnings: Vec<String>,
     refreshed_at: chrono::DateTime<Utc>,
 ) -> ProviderSnapshot {
     ProviderSnapshot {
@@ -486,7 +485,7 @@ fn snapshot(
         status_metrics: Vec::new(),
         notices: Vec::new(),
         usage,
-        warnings,
+        warnings: Vec::new(),
         refreshed_at,
     }
 }

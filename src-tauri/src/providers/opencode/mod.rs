@@ -212,7 +212,7 @@ impl OpenCodeProvider {
             },
         };
 
-        let Some(scan) = scan else {
+        let Some(usage) = scan else {
             return match go_usage {
                 Ok(Some(quotas)) => Ok(snapshot(
                     Some("Go".into()),
@@ -225,7 +225,7 @@ impl OpenCodeProvider {
                 Err(error) => Err(error),
             };
         };
-        let mut warnings = scan.warnings;
+        let mut warnings = Vec::new();
         if go_key_error.is_some() {
             warnings.push(
                 "OpenCode Go login data could not be read; local database usage is still shown."
@@ -235,14 +235,14 @@ impl OpenCodeProvider {
         let (plan, quotas) = match go_usage {
             Ok(Some(quotas)) => (Some("Go".into()), quotas),
             Ok(None) => (None, Vec::new()),
-            Err(OpenCodeError::GoSubscriptionRequired) if scan.usage.last_30_days.is_some() => {
+            Err(OpenCodeError::GoSubscriptionRequired) if usage.last_30_days.is_some() => {
                 warnings.push(
                     "OpenCode Go subscription required. Local usage is still shown while OpenCode Go quota data is unavailable."
                         .to_string(),
                 );
                 (None, Vec::new())
             }
-            Err(error) if scan.usage.last_30_days.is_some() => {
+            Err(error) if usage.last_30_days.is_some() => {
                 warnings.push(format!(
                     "{error} Local usage is still shown while OpenCode Go quota data is unavailable."
                 ));
@@ -250,7 +250,7 @@ impl OpenCodeProvider {
             }
             Err(error) => return Err(error),
         };
-        Ok(snapshot(plan, quotas, scan.usage, warnings, now))
+        Ok(snapshot(plan, quotas, usage, warnings, now))
     }
 }
 

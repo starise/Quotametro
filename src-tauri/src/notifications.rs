@@ -1,7 +1,6 @@
 use std::thread;
 
 use tauri::{AppHandle, Manager};
-use tauri_plugin_notification::{NotificationExt, PermissionState};
 
 use crate::{
     models::{ProviderSnapshot, ProviderViewState},
@@ -12,15 +11,6 @@ use crate::{
     tray_presentation,
     window::{show_main_window, MAIN_WINDOW},
 };
-
-pub fn permission(app: &AppHandle) -> &'static str {
-    match app.notification().permission_state() {
-        Ok(PermissionState::Granted) => "granted",
-        Ok(PermissionState::Denied) => "denied",
-        Ok(PermissionState::Prompt | PermissionState::PromptWithRationale) => "prompt",
-        Err(_) => "unavailable",
-    }
-}
 
 pub fn finish_refresh(
     app: &AppHandle,
@@ -52,16 +42,6 @@ fn notification_snapshot(state: &ProviderViewState) -> Option<&ProviderSnapshot>
 }
 
 fn deliver(app: &AppHandle, alerts: &[PaceAlert]) -> Vec<PaceAlert> {
-    if permission(app) != "granted" {
-        if !alerts.is_empty() {
-            crate::app_debug!(
-                "notifications",
-                "skipped {} alerts because permission is unavailable",
-                alerts.len()
-            );
-        }
-        return alerts.to_vec();
-    }
     alerts
         .iter()
         .filter_map(|alert| {
