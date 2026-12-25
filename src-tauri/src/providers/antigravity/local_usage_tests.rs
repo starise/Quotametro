@@ -6,7 +6,7 @@ use tempfile::TempDir;
 
 use crate::pricing::{ModelPricing, ModelRates, PricingCatalog, PricingSupplement};
 
-use super::scan_stores;
+use super::{has_databases, scan_stores};
 
 const FIXTURE: &str = include_str!("fixtures/conversation_usage.sql");
 
@@ -95,4 +95,14 @@ fn distinguishes_empty_incompatible_and_temporarily_locked_databases() {
     assert!(scan_stores(root.path(), now(), &pricing(), &mut warnings).is_err());
     writer.execute_batch("ROLLBACK;").unwrap();
     assert!(scan_stores(root.path(), now(), &pricing(), &mut warnings).is_ok());
+}
+
+#[test]
+fn detects_only_stores_with_conversation_databases() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(database_path(&root, "antigravity", "old.pb"), []).unwrap();
+    assert!(!has_databases(root.path()));
+
+    fs::write(database_path(&root, "antigravity-ide", "chat.db"), []).unwrap();
+    assert!(has_databases(root.path()));
 }

@@ -1,4 +1,9 @@
-use std::{env, path::Path, process::Command, time::Duration};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+    time::Duration,
+};
 
 use serde_json::Value;
 
@@ -10,12 +15,7 @@ use crate::{
 use super::{mapper::parse_quota_summary, AntigravityError};
 
 pub(super) fn fetch_quotas() -> Option<Result<Vec<QuotaWindow>, AntigravityError>> {
-    let path = env::var_os("PATH")?;
-    let executable = if cfg!(windows) { "agy.exe" } else { "agy" };
-    let binary = env::split_paths(&path)
-        .filter(|directory| directory.is_absolute())
-        .map(|directory| directory.join(executable))
-        .find(|candidate| candidate.is_file())?;
+    let binary = find_binary()?;
     let work_dir = match tempfile::tempdir() {
         Ok(directory) => directory,
         Err(_) => return Some(Err(AntigravityError::Unavailable)),
@@ -31,6 +31,27 @@ pub(super) fn fetch_quotas() -> Option<Result<Vec<QuotaWindow>, AntigravityError
         return None;
     }
     Some(read_report(&binary, work_dir.path()))
+}
+
+pub(super) fn find_binary() -> Option<PathBuf> {
+    let executable = if cfg!(windows) { "agy.exe" } else { "agy" };
+    let path = env::var_os("PATH").unwrap_or_default();
+    // Apps opened from the desktop get a minimal PATH without the usual install directories.
+    let install_directories = crate::provider_environment::home_directory()
+        .filter(|_| cfg!(unix))
+        .into_iter()
+        .flat_map(|home| {
+            [
+                home.join(".local/bin"),
+                "/opt/homebrew/bin".into(),
+                "/usr/local/bin".into(),
+            ]
+        });
+    env::split_paths(&path)
+        .chain(install_directories)
+        .filter(|directory| directory.is_absolute())
+        .map(|directory| directory.join(executable))
+        .find(|candidate| candidate.is_file())
 }
 
 fn supports_usage_command(version: &str) -> bool {
