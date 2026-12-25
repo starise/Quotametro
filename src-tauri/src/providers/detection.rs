@@ -80,10 +80,9 @@ mod tests {
     use std::sync::{Arc, Barrier};
 
     use crate::{
-        models::{
-            MetricDefinition, MetricSection, MetricSource, ProviderDefinition, ProviderSnapshot,
-        },
+        models::{ProviderDefinition, ProviderSnapshot},
         providers::{ProviderError, UsageProvider},
+        test_support::{definition, session_metric},
     };
 
     use super::{
@@ -114,28 +113,7 @@ mod tests {
 
     fn provider(id: &str, detected: bool, barrier: Arc<Barrier>) -> Arc<dyn UsageProvider> {
         Arc::new(ProbeProvider {
-            definition: ProviderDefinition {
-                id: id.into(),
-                display_name: id.into(),
-                short_name: id.into(),
-                fallback_enabled: true,
-                local_usage_source_note: None,
-                links: vec![],
-                metrics: vec![MetricDefinition::new(
-                    format!("{id}.session"),
-                    "Session",
-                    MetricSource::Quota {
-                        source_id: "session".into(),
-                        session_window: true,
-                    },
-                    true,
-                    true,
-                    MetricSection::AlwaysVisible,
-                    true,
-                    Some("S"),
-                    None,
-                )],
-            },
+            definition: definition(id, vec![session_metric(id)]),
             detected,
             barrier,
         })

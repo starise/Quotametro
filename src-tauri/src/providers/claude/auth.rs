@@ -459,8 +459,8 @@ mod tests {
 
     use super::{
         has_desktop_app_material_at, load_candidates_with_environment, parse_credentials,
-        ClaudeCredential, ClaudeCredentialGeneration, ClaudeCredentialScope, ClaudeCredentialsFile,
-        ClaudeOAuth, CredentialSource,
+        ClaudeCredential, ClaudeCredentialGeneration, ClaudeCredentialScope, ClaudeOAuth,
+        CredentialSource,
     };
 
     #[test]
@@ -475,7 +475,11 @@ mod tests {
             .iter()
             .map(|byte| format!("{byte:02x}"))
             .collect::<String>();
-        let _: ClaudeCredentialsFile = parse_credentials(hex.as_bytes()).unwrap();
+        let decoded = parse_credentials(hex.as_bytes()).unwrap();
+        assert_eq!(
+            decoded.claude_ai_oauth.unwrap().access_token.as_deref(),
+            Some("placeholder")
+        );
     }
 
     #[test]

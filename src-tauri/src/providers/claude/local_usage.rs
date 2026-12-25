@@ -477,7 +477,7 @@ fn has_unsupported_null_field(object: &Value, message: &Value) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, io, path::Path};
+    use std::fs;
 
     use chrono::{Local, TimeZone, Utc};
     use tempfile::tempdir;
@@ -493,6 +493,7 @@ mod tests {
             log_usage::test_support::{exact_pricing, lookback_edges},
         },
         storage::Storage,
+        test_support::create_directory_symlink,
     };
 
     #[test]
@@ -712,16 +713,6 @@ mod tests {
             discover_files(&[account_root], false),
             vec![fs::canonicalize(account_log).unwrap()]
         );
-    }
-
-    #[cfg(unix)]
-    fn create_directory_symlink(target: &Path, link: &Path) -> io::Result<()> {
-        std::os::unix::fs::symlink(target, link)
-    }
-
-    #[cfg(windows)]
-    fn create_directory_symlink(target: &Path, link: &Path) -> io::Result<()> {
-        std::os::windows::fs::symlink_dir(target, link)
     }
 
     #[test]

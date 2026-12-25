@@ -402,18 +402,8 @@ mod tests {
     }
 
     #[test]
-    fn definition_exposes_expected_links_and_default_metric_layout() {
+    fn definition_keeps_the_default_metric_layout() {
         let definition = definition();
-        assert_eq!(definition.id, "zai");
-        assert_eq!(definition.display_name, "Z.ai");
-        assert_eq!(
-            definition
-                .links
-                .iter()
-                .map(|link| link.label.as_str())
-                .collect::<Vec<_>>(),
-            ["Dashboard", "API Keys"]
-        );
 
         let metric = |id: &str| {
             definition

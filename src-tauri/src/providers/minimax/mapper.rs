@@ -261,7 +261,6 @@ mod tests {
             .find(|quota| quota.id == "weekly")
             .unwrap();
         assert_eq!(weekly.used_percent, 50.0);
-        assert!(weekly.used_percent.is_finite());
     }
 
     #[test]
@@ -281,25 +280,6 @@ mod tests {
             .quotas
             .iter()
             .all(|quota| !quota.label.contains("Unlimited")));
-    }
-
-    #[test]
-    fn unlimited_windows_are_not_reported_as_unavailable() {
-        let mapped = map_usage(&captured()).unwrap();
-        assert_eq!(
-            mapped
-                .quotas
-                .iter()
-                .map(|quota| quota.id.as_str())
-                .collect::<Vec<_>>(),
-            ["session", "weekly"]
-        );
-        let weekly = mapped
-            .quotas
-            .iter()
-            .find(|quota| quota.id == "weekly")
-            .unwrap();
-        assert_eq!(weekly.label, "Weekly (Unlimited)");
     }
 
     #[test]

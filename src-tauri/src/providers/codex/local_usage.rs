@@ -551,7 +551,7 @@ fn dated_base_model(model: &str) -> &str {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, fs, io, path::Path};
+    use std::{collections::HashMap, fs};
 
     use chrono::{Local, NaiveDate, TimeZone, Utc};
     use tempfile::tempdir;
@@ -573,6 +573,7 @@ mod tests {
             },
         },
         storage::Storage,
+        test_support::create_directory_symlink,
     };
 
     #[test]
@@ -618,14 +619,7 @@ mod tests {
         let now = Utc.with_ymd_and_hms(2026, 3, 10, 12, 0, 0).unwrap();
         let content = r#"{"timestamp":"2026-03-10T08:00:00Z","type":"turn_context","payload":{"model":"codex-auto-review"}}
 {"timestamp":"2026-03-10T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100000,"output_tokens":100000,"total_tokens":200000}}}}"#;
-        let pricing = ModelPricing::new(
-            PricingSupplement::default(),
-            PricingCatalog {
-                entries: HashMap::from([("gpt-5.4".into(), ModelRates::new(2.0, 8.0))]),
-                retrieved_at: None,
-            },
-            PricingCatalog::default(),
-        );
+        let pricing = catalog_pricing("gpt-5.4", ModelRates::new(2.0, 8.0));
 
         let history = aggregate(parse_jsonl(content), now, &pricing);
         let today = history.today.unwrap();
@@ -877,16 +871,6 @@ mod tests {
         assert!(cached["events"][0].get("pricing_model").is_none());
     }
 
-    #[cfg(unix)]
-    fn create_directory_symlink(target: &Path, link: &Path) -> io::Result<()> {
-        std::os::unix::fs::symlink(target, link)
-    }
-
-    #[cfg(windows)]
-    fn create_directory_symlink(target: &Path, link: &Path) -> io::Result<()> {
-        std::os::windows::fs::symlink_dir(target, link)
-    }
-
     #[test]
     fn newly_priced_models_produce_a_complete_estimate() {
         let now = Utc.with_ymd_and_hms(2026, 7, 10, 12, 0, 0).unwrap();
@@ -961,17 +945,7 @@ mod tests {
         assert!(!history.daily[0].estimate_complete);
         assert_eq!(history.unknown_models, ["future-unpriced-model"]);
 
-        let pricing = ModelPricing::new(
-            PricingSupplement::default(),
-            PricingCatalog {
-                entries: HashMap::from([(
-                    "future-unpriced-model".into(),
-                    ModelRates::new(2.0, 4.0),
-                )]),
-                ..PricingCatalog::default()
-            },
-            PricingCatalog::default(),
-        );
+        let pricing = catalog_pricing("future-unpriced-model", ModelRates::new(2.0, 4.0));
         let repriced = aggregate(events, now, &pricing).today.unwrap();
         assert_eq!(repriced.tokens, 500_000);
         assert_eq!(repriced.estimated_cost_usd, Some(1.0));
@@ -989,14 +963,7 @@ mod tests {
 
     #[test]
     fn event_fast_tier_defaults_to_two_x_multiplier() {
-        let pricing = ModelPricing::new(
-            PricingSupplement::default(),
-            PricingCatalog {
-                entries: HashMap::from([("test-model".into(), ModelRates::new(2.0, 8.0))]),
-                retrieved_at: None,
-            },
-            PricingCatalog::default(),
-        );
+        let pricing = catalog_pricing("test-model", ModelRates::new(2.0, 8.0));
         let event = TokenEvent {
             timestamp: Utc::now(),
             model: "test-model".into(),
@@ -1024,14 +991,7 @@ mod tests {
     fn missing_cache_rate_provenance_uses_full_input_price() {
         let mut inferred_rates = ModelRates::new(2.0, 8.0);
         inferred_rates.cache_read_is_explicit = false;
-        let pricing = ModelPricing::new(
-            PricingSupplement::default(),
-            PricingCatalog {
-                entries: HashMap::from([("test-model".into(), inferred_rates)]),
-                retrieved_at: None,
-            },
-            PricingCatalog::default(),
-        );
+        let pricing = catalog_pricing("test-model", inferred_rates);
         let event = TokenEvent {
             timestamp: Utc::now(),
             model: "test-model".into(),
@@ -1050,14 +1010,7 @@ mod tests {
     fn pro_model_overrides_an_explicit_legacy_cache_discount() {
         let mut rates = ModelRates::new(2.0, 8.0);
         rates.cache_read_per_million = 0.2;
-        let pricing = ModelPricing::new(
-            PricingSupplement::default(),
-            PricingCatalog {
-                entries: HashMap::from([("gpt-5.5-pro".into(), rates)]),
-                retrieved_at: None,
-            },
-            PricingCatalog::default(),
-        );
+        let pricing = catalog_pricing("gpt-5.5-pro", rates);
         let event = TokenEvent {
             timestamp: Utc::now(),
             model: "gpt-5.5-pro".into(),

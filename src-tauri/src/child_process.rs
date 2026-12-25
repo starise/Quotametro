@@ -125,28 +125,47 @@ mod tests {
     fn background_console_process_has_no_console_window() {
         const PROBE: &str = "QUOTAMETRO_TEST_CONSOLE_PROBE";
         if env::var_os(PROBE).is_some() {
+            use windows_sys::Win32::System::Console::{GetConsoleProcessList, GetConsoleWindow};
+
             // GetConsoleWindow takes no arguments and returns null without an attached console.
-            let window = unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() };
+            let window = unsafe { GetConsoleWindow() };
             assert!(window.is_null(), "background process has a console window");
+            // A console without a window also passes that check when it is inherited.
+            let mut processes = [0; 2];
+            // SAFETY: the buffer holds the two entries its length declares.
+            let attached = unsafe { GetConsoleProcessList(processes.as_mut_ptr(), 2) };
+            assert_eq!(
+                attached, 1,
+                "background process shares its parent's console"
+            );
             println!("console probe passed");
             return;
         }
 
-        let mut command = background_command(env::current_exe().unwrap());
-        command
-            .args([
-                "--exact",
-                "child_process::tests::background_console_process_has_no_console_window",
-                "--nocapture",
-            ])
-            .env(PROBE, "1");
-        let output = output_with_timeout(command, Duration::from_secs(10)).unwrap();
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(
-            output.status.success() && stdout.contains("console probe passed"),
-            "{stdout}{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
+        let probe = || {
+            let mut command = background_command(env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "child_process::tests::background_console_process_has_no_console_window",
+                    "--nocapture",
+                ])
+                .env(PROBE, "1");
+            command
+        };
+        // Some callers spawn directly, and `output_with_timeout` sets the creation flags again.
+        for output in [
+            probe().output(),
+            output_with_timeout(probe(), Duration::from_secs(10)),
+        ] {
+            let output = output.unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("console probe passed"),
+                "{stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
     }
 
     #[test]

@@ -173,8 +173,6 @@ fn parse_environment(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
     use std::path::{Path, PathBuf};
 
     use super::{expand_home, identity_facts_reliable, parse_environment};
@@ -211,24 +209,8 @@ mod tests {
     }
 
     #[test]
-    fn identity_snapshot_serializes_without_secret_keys() {
-        let mut source = HashMap::new();
-        source.insert("CLAUDE_CONFIG_DIR".to_owned(), "/tmp/claude".to_owned());
-        source.insert("CLAUDE_CODE_OAUTH_TOKEN".to_owned(), "secret".to_owned());
-
-        let filtered = super::IDENTITY_KEYS
-            .iter()
-            .filter_map(|key| {
-                source
-                    .get(*key)
-                    .map(|value| ((*key).to_owned(), value.clone()))
-            })
-            .collect::<HashMap<_, _>>();
-
-        assert_eq!(
-            filtered.get("CLAUDE_CONFIG_DIR").map(String::as_str),
-            Some("/tmp/claude")
-        );
-        assert!(!filtered.contains_key("CLAUDE_CODE_OAUTH_TOKEN"));
+    fn identity_keys_persist_the_config_location_and_never_the_token() {
+        assert!(super::IDENTITY_KEYS.contains(&"CLAUDE_CONFIG_DIR"));
+        assert!(!super::IDENTITY_KEYS.contains(&"CLAUDE_CODE_OAUTH_TOKEN"));
     }
 }

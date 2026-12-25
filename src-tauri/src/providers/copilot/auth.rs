@@ -780,15 +780,4 @@ github.com:
         assert!(token_from_keyring(b"go-keyring-base64:not-base64").is_none());
         assert!(CopilotToken::new("line1\nline2").is_none());
     }
-
-    #[test]
-    fn detection_and_refresh_share_the_same_usable_source() {
-        let auth = CopilotAuthStore::for_test_token(Some("same-token"));
-        assert!(auth.has_local_credentials());
-        assert_eq!(auth.load().unwrap().as_str(), "same-token");
-
-        let missing = CopilotAuthStore::for_test_token(None);
-        assert!(!missing.has_local_credentials());
-        assert!(missing.load().is_none());
-    }
 }

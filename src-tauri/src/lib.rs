@@ -17,6 +17,8 @@ mod refresh_loop;
 mod service;
 mod settings;
 mod storage;
+#[cfg(test)]
+mod test_support;
 mod tray_icon;
 mod tray_presentation;
 mod updates;

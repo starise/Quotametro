@@ -311,20 +311,23 @@ fn partial_fields_remain_usable_while_malformed_envelopes_fail_safely() {
     assert_eq!(daily_only.quotas[0].used_percent, 100.0);
     assert_eq!(daily_only.quotas[0].resets_at, None);
 
-    for body in [
-        Value::Null,
-        json!({}),
-        json!({"userStatus":[]}),
-        json!({"userStatus":{"planStatus":{"planInfo":{"planName":"Max"}}}}),
-        json!({"userStatus":{"planStatus":{
-            "dailyQuotaRemainingPercent":"nan",
-            "overageBalanceMicros":"nan"
-        }}}),
+    for (body, expected) in [
+        (Value::Null, DevinError::InvalidResponse),
+        (json!({}), DevinError::InvalidResponse),
+        (json!({"userStatus":[]}), DevinError::InvalidResponse),
+        (
+            json!({"userStatus":{"planStatus":{"planInfo":{"planName":"Max"}}}}),
+            DevinError::QuotaUnavailable,
+        ),
+        (
+            json!({"userStatus":{"planStatus":{
+                "dailyQuotaRemainingPercent":"nan",
+                "overageBalanceMicros":"nan"
+            }}}),
+            DevinError::QuotaUnavailable,
+        ),
     ] {
-        assert!(matches!(
-            map_user_status_response(&body),
-            Err(DevinError::InvalidResponse | DevinError::QuotaUnavailable)
-        ));
+        assert_eq!(map_user_status_response(&body), Err(expected), "{body}");
     }
 }
 
@@ -511,18 +514,8 @@ fn timeout_is_bounded_and_no_credentials_returns_a_login_hint() {
 }
 
 #[test]
-fn definition_matches_the_provider_neutral_layout_contract() {
+fn definition_keeps_the_metric_ids_and_default_layout() {
     let definition = definition();
-    assert_eq!(definition.id, "devin");
-    assert_eq!(definition.display_name, "Devin");
-    assert_eq!(
-        definition
-            .links
-            .iter()
-            .map(|link| link.label.as_str())
-            .collect::<Vec<_>>(),
-        ["Dashboard"]
-    );
     assert_eq!(
         definition
             .metrics

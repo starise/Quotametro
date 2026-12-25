@@ -110,10 +110,10 @@ fn response_opens_window(response: &notify_rust::NotificationResponse) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use chrono::Utc;
     use notify_rust::{CloseReason, NotificationResponse};
 
-    use crate::models::{ProviderSnapshot, ProviderViewState, UsageHistory};
+    use crate::models::ProviderViewState;
+    use crate::test_support::empty_snapshot;
 
     use super::{notification_snapshot, response_opens_window};
 
@@ -131,17 +131,7 @@ mod tests {
     #[test]
     fn refresh_error_does_not_hide_the_retained_notification_snapshot() {
         let state = ProviderViewState {
-            snapshot: Some(ProviderSnapshot {
-                provider_id: "codex".into(),
-                plan: None,
-                quotas: Vec::new(),
-                value_metrics: Vec::new(),
-                status_metrics: Vec::new(),
-                notices: Vec::new(),
-                usage: UsageHistory::default(),
-                warnings: Vec::new(),
-                refreshed_at: Utc::now(),
-            }),
+            snapshot: Some(empty_snapshot("codex")),
             error: Some("The latest refresh failed.".into()),
             ..ProviderViewState::default()
         };

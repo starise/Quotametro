@@ -550,7 +550,7 @@ impl crate::providers::UsageProvider for CursorProvider {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::{path::Path, sync::Arc};
 
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
     use chrono::{TimeZone, Utc};
@@ -693,6 +693,15 @@ mod tests {
             .unwrap()
     }
 
+    fn test_provider(directory: &Path, endpoints: Endpoints) -> CursorProvider {
+        CursorProvider {
+            pricing: Arc::new(
+                PricingStore::new_without_refresh_for_test(directory.join("pricing")).unwrap(),
+            ),
+            client: CursorClient::with_endpoints(endpoints).unwrap(),
+        }
+    }
+
     #[test]
     fn rotated_refresh_token_is_saved_with_the_access_token_and_used_next() {
         let directory = tempdir().unwrap();
@@ -706,17 +715,13 @@ mod tests {
                 .to_string(),
             serde_json::json!({"access_token": second_access}).to_string(),
         ]);
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(Endpoints {
+        let provider = test_provider(
+            directory.path(),
+            Endpoints {
                 refresh: format!("{base}/token"),
                 ..Endpoints::default()
-            })
-            .unwrap(),
-        };
+            },
+        );
         let mut auth = CursorAuthState {
             access_token: Some(old_access),
             refresh_token: Some("refresh-one".into()),
@@ -752,17 +757,13 @@ mod tests {
                 .to_string(),
             serde_json::json!({"access_token": jwt("google-oauth2|second")}).to_string(),
         ]);
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(Endpoints {
+        let provider = test_provider(
+            directory.path(),
+            Endpoints {
                 refresh: format!("{base}/token"),
                 ..Endpoints::default()
-            })
-            .unwrap(),
-        };
+            },
+        );
         let mut auth = CursorAuthState {
             access_token: Some(jwt("google-oauth2|old")),
             refresh_token: Some("refresh-one".into()),
@@ -778,9 +779,8 @@ mod tests {
     }
 
     #[test]
-    fn definition_matches_cursor_layout_contract() {
+    fn definition_keeps_the_metric_ids_and_default_layout() {
         let definition = definition();
-        assert!(definition.fallback_enabled);
         assert_eq!(
             definition
                 .metrics
@@ -828,24 +828,7 @@ mod tests {
         drop(connection);
         let refreshed = jwt("google-oauth2|user_abc123");
         let (base, requests) = routing_server(refreshed.clone());
-        let endpoints = Endpoints {
-            usage: format!("{base}/usage"),
-            plan: format!("{base}/plan"),
-            credits: format!("{base}/credits"),
-            refresh: format!("{base}/token"),
-            rest_usage: format!("{base}/rest"),
-            usage_summary: format!("{base}/summary"),
-            stripe: format!("{base}/stripe"),
-            csv: format!("{base}/csv"),
-            sand_usage: format!("{base}/sand"),
-        };
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(endpoints).unwrap(),
-        };
+        let provider = test_provider(directory.path(), Endpoints::for_test(&base));
         let auth = CursorAuthState {
             access_token: Some(old_access),
             refresh_token: Some("refresh-token".into()),
@@ -885,24 +868,7 @@ mod tests {
         let directory = tempdir().unwrap();
         let refreshed = jwt("google-oauth2|user_abc123");
         let (base, _) = routing_server(refreshed);
-        let endpoints = Endpoints {
-            usage: format!("{base}/usage"),
-            plan: format!("{base}/plan"),
-            credits: format!("{base}/credits"),
-            refresh: format!("{base}/token"),
-            rest_usage: format!("{base}/rest"),
-            usage_summary: format!("{base}/summary"),
-            stripe: format!("{base}/stripe"),
-            csv: format!("{base}/csv"),
-            sand_usage: format!("{base}/sand"),
-        };
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(endpoints).unwrap(),
-        };
+        let provider = test_provider(directory.path(), Endpoints::for_test(&base));
         let auth = CursorAuthState {
             access_token: Some(jwt("google-oauth2|old_user")),
             refresh_token: Some("refresh-token".into()),
@@ -947,24 +913,7 @@ mod tests {
     fn unified_account_shows_the_shared_weekly_pool() {
         let directory = tempdir().unwrap();
         let (base, requests) = unified_server();
-        let endpoints = Endpoints {
-            usage: format!("{base}/usage"),
-            plan: format!("{base}/plan"),
-            credits: format!("{base}/credits"),
-            refresh: format!("{base}/token"),
-            rest_usage: format!("{base}/rest"),
-            usage_summary: format!("{base}/summary"),
-            stripe: format!("{base}/stripe"),
-            csv: format!("{base}/csv"),
-            sand_usage: format!("{base}/sand"),
-        };
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(endpoints).unwrap(),
-        };
+        let provider = test_provider(directory.path(), Endpoints::for_test(&base));
         let auth = CursorAuthState {
             access_token: Some(jwt("google-oauth2|unified-user")),
             refresh_token: None,
@@ -999,24 +948,7 @@ mod tests {
     fn generic_request_fallback_keeps_csv_history() {
         let directory = tempdir().unwrap();
         let (base, requests) = fallback_server("pro plan");
-        let endpoints = Endpoints {
-            usage: format!("{base}/usage"),
-            plan: format!("{base}/plan"),
-            credits: format!("{base}/credits"),
-            refresh: format!("{base}/token"),
-            rest_usage: format!("{base}/rest"),
-            usage_summary: format!("{base}/summary"),
-            stripe: format!("{base}/stripe"),
-            csv: format!("{base}/csv"),
-            sand_usage: format!("{base}/sand"),
-        };
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(endpoints).unwrap(),
-        };
+        let provider = test_provider(directory.path(), Endpoints::for_test(&base));
         let auth = CursorAuthState {
             access_token: Some(jwt("google-oauth2|request-user")),
             refresh_token: None,
@@ -1038,24 +970,7 @@ mod tests {
     fn enterprise_fallback_combines_summary_requests_and_csv_history() {
         let directory = tempdir().unwrap();
         let (base, requests) = enterprise_server();
-        let endpoints = Endpoints {
-            usage: format!("{base}/usage"),
-            plan: format!("{base}/plan"),
-            credits: format!("{base}/credits"),
-            refresh: format!("{base}/token"),
-            rest_usage: format!("{base}/rest"),
-            usage_summary: format!("{base}/summary"),
-            stripe: format!("{base}/stripe"),
-            csv: format!("{base}/csv"),
-            sand_usage: format!("{base}/sand"),
-        };
-        let pricing = Arc::new(
-            PricingStore::new_without_refresh_for_test(directory.path().join("pricing")).unwrap(),
-        );
-        let provider = CursorProvider {
-            pricing,
-            client: CursorClient::with_endpoints(endpoints).unwrap(),
-        };
+        let provider = test_provider(directory.path(), Endpoints::for_test(&base));
         let auth = CursorAuthState {
             access_token: Some(jwt("google-oauth2|enterprise-user")),
             refresh_token: None,

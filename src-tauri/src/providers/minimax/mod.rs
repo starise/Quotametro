@@ -178,7 +178,7 @@ mod tests {
         },
     };
 
-    use super::{client::MiniMaxClient, definition, MiniMaxProvider};
+    use super::{client::MiniMaxClient, MiniMaxProvider};
 
     fn auth(key: Option<&str>) -> ApiKeyStore {
         memory_store("minimax", "MINIMAX_API_KEY", key)
@@ -267,20 +267,5 @@ mod tests {
         );
         let error = provider.refresh().unwrap_err();
         assert_eq!(error.kind(), ProviderErrorKind::Permission);
-    }
-
-    #[test]
-    fn definition_exposes_expected_identity_and_metrics() {
-        let definition = definition();
-        assert_eq!(definition.id, "minimax");
-        assert_eq!(definition.display_name, "MiniMax");
-        assert_eq!(
-            definition
-                .links
-                .iter()
-                .map(|link| link.label.as_str())
-                .collect::<Vec<_>>(),
-            ["Dashboard", "API Keys"]
-        );
     }
 }

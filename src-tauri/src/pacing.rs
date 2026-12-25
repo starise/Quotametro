@@ -412,31 +412,22 @@ mod tests {
         PaceAlert, PaceSeverity, QuotaStatus,
     };
     use crate::models::{
-        AppSettings, MetricDefinition, MetricLayout, MetricSection, MetricSource,
-        NotificationPreferences, ProviderDefinition, ProviderLayout, ProviderSnapshot, QuotaWindow,
-        UsageHistory,
+        AppSettings, MetricDefinition, MetricLayout, MetricSection, NotificationPreferences,
+        ProviderLayout, ProviderSnapshot, QuotaWindow,
     };
     use crate::providers::ProviderRegistry;
+    use crate::test_support::{definition, empty_snapshot};
 
     fn window(used: f64, elapsed_fraction: f64) -> QuotaWindow {
         let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
         let period = 10_000_u64;
-        QuotaWindow {
-            id: "session".into(),
-            label: "Session".into(),
-            used_percent: used,
-            resets_at: Some(
-                now + Duration::seconds(((1.0 - elapsed_fraction) * period as f64) as i64),
-            ),
-            period_seconds: period,
-            format: crate::models::QuotaFormat::Percent,
-            used_value: None,
-            limit_value: None,
-            unit: None,
-            estimated: false,
-            source_note: None,
-            currency: None,
-        }
+        QuotaWindow::percent(
+            "session",
+            "Session",
+            used,
+            Some(now + Duration::seconds(((1.0 - elapsed_fraction) * period as f64) as i64)),
+            period,
+        )
     }
 
     #[test]
@@ -731,28 +722,19 @@ mod tests {
 
     #[test]
     fn evaluator_resolves_metric_identity_from_registry_metadata() {
-        let registry = ProviderRegistry::from_definitions(vec![ProviderDefinition {
-            id: "custom".into(),
-            display_name: "Custom Provider".into(),
-            short_name: "C".into(),
-            fallback_enabled: true,
-            local_usage_source_note: None,
-            links: vec![],
-            metrics: vec![MetricDefinition::new(
+        let registry = ProviderRegistry::from_definitions(vec![definition(
+            "custom",
+            vec![MetricDefinition::quota(
                 "custom.rolling",
                 "Rolling",
-                MetricSource::Quota {
-                    source_id: "bucket".into(),
-                    session_window: true,
-                },
+                "bucket",
                 true,
                 true,
                 MetricSection::AlwaysVisible,
                 true,
-                Some("R"),
-                None,
+                "R",
             )],
-        }])
+        )])
         .unwrap();
         let settings = AppSettings {
             providers: vec![ProviderLayout {
@@ -770,28 +752,10 @@ mod tests {
             ..AppSettings::default()
         };
         let snapshot = ProviderSnapshot {
-            provider_id: "custom".into(),
-            plan: None,
-            quotas: vec![QuotaWindow {
-                id: "bucket".into(),
-                label: "Rolling".into(),
-                used_percent: 25.0,
-                resets_at: None,
-                period_seconds: 18_000,
-                format: crate::models::QuotaFormat::Percent,
-                used_value: None,
-                limit_value: None,
-                unit: None,
-                estimated: false,
-                source_note: None,
-                currency: None,
-            }],
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            quotas: vec![QuotaWindow::percent(
+                "bucket", "Rolling", 25.0, None, 18_000,
+            )],
+            ..empty_snapshot("custom")
         };
         let evaluator = NotificationEvaluator::default();
 
@@ -806,33 +770,24 @@ mod tests {
     #[test]
     fn evaluator_preserves_quota_state_missing_from_a_successful_snapshot() {
         let quota_metric = |id: &str, source_id: &str, label: &str| {
-            MetricDefinition::new(
+            MetricDefinition::quota(
                 id,
                 label,
-                MetricSource::Quota {
-                    source_id: source_id.into(),
-                    session_window: false,
-                },
-                true,
+                source_id,
+                false,
                 true,
                 MetricSection::AlwaysVisible,
                 false,
-                Some(label),
-                None,
+                label,
             )
         };
-        let registry = ProviderRegistry::from_definitions(vec![ProviderDefinition {
-            id: "switching".into(),
-            display_name: "Switching".into(),
-            short_name: "Sw".into(),
-            fallback_enabled: true,
-            local_usage_source_note: None,
-            links: vec![],
-            metrics: vec![
+        let registry = ProviderRegistry::from_definitions(vec![definition(
+            "switching",
+            vec![
                 quota_metric("switching.session", "session", "S"),
                 quota_metric("switching.weekly", "weekly", "W"),
             ],
-        }])
+        )])
         .unwrap();
         let settings = AppSettings {
             providers: vec![ProviderLayout {
@@ -864,28 +819,15 @@ mod tests {
         let now = Utc::now();
         let resets_at = now + Duration::hours(4);
         let snapshot = |source_id: &str, label: &str, used_percent: f64| ProviderSnapshot {
-            provider_id: "switching".into(),
-            plan: None,
-            quotas: vec![QuotaWindow {
-                id: source_id.into(),
-                label: label.into(),
+            quotas: vec![QuotaWindow::percent(
+                source_id,
+                label,
                 used_percent,
-                resets_at: Some(resets_at),
-                period_seconds: 18_000,
-                format: crate::models::QuotaFormat::Percent,
-                used_value: None,
-                limit_value: None,
-                unit: None,
-                estimated: false,
-                source_note: None,
-                currency: None,
-            }],
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
+                Some(resets_at),
+                18_000,
+            )],
             refreshed_at: now,
+            ..empty_snapshot("switching")
         };
         let evaluator = NotificationEvaluator::default();
 

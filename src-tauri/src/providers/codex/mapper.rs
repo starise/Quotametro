@@ -458,10 +458,11 @@ mod tests {
     use crate::{
         models::{
             AppSettings, MetricLayout, MetricSection, MetricValueKind, NotificationPreferences,
-            ProviderLayout, ProviderSnapshot, UsageHistory, ValueMetric,
+            ProviderLayout, ProviderSnapshot, ValueMetric,
         },
         pacing::{Milestone, NotificationEvaluator},
         providers::{codex::client::UsageResponse, ProviderRegistry},
+        test_support::empty_snapshot,
     };
 
     fn response(body: Value) -> UsageResponse {
@@ -483,18 +484,17 @@ mod tests {
     #[test]
     fn maps_body_windows_before_header_fallbacks() {
         let response = UsageResponse {
-            status: StatusCode::OK,
             headers: HashMap::from([
                 ("x-codex-primary-used-percent".into(), "99".into()),
                 ("x-codex-secondary-used-percent".into(), "50".into()),
             ]),
-            body: json!({
+            ..response(json!({
                 "plan_type": "prolite",
                 "rate_limit": {
                     "primary_window": {"used_percent": 10, "reset_after_seconds": 60},
                     "secondary_window": {"used_percent": 20, "reset_after_seconds": 120}
                 }
-            }),
+            }))
         };
         let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
         let mapped = map_usage(&response, None, now).unwrap();
@@ -653,15 +653,11 @@ mod tests {
             )
             .unwrap();
             ProviderSnapshot {
-                provider_id: "codex".into(),
                 plan: mapped.plan,
                 quotas: mapped.quotas,
                 value_metrics: mapped.value_metrics,
-                status_metrics: Vec::new(),
-                notices: Vec::new(),
-                usage: UsageHistory::default(),
-                warnings: Vec::new(),
                 refreshed_at: now,
+                ..empty_snapshot("codex")
             }
         };
         let evaluator = NotificationEvaluator::default();
@@ -914,12 +910,9 @@ mod tests {
 
     #[test]
     fn provider_fixture_maps_subscription_windows_and_resets() {
-        let response = UsageResponse {
-            status: StatusCode::OK,
-            headers: HashMap::new(),
-            body: serde_json::from_str(include_str!("../../../tests/fixtures/codex_usage.json"))
-                .unwrap(),
-        };
+        let response = response(
+            serde_json::from_str(include_str!("../../../tests/fixtures/codex_usage.json")).unwrap(),
+        );
         let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
         let mapped = map_usage(&response, None, now).unwrap();
         assert_eq!(mapped.plan.as_deref(), Some("Plus"));

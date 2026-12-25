@@ -290,10 +290,10 @@ mod tests {
 
     use crate::{
         models::{
-            ApiKeyStatus, MetricDefinition, MetricSection, MetricSource, ProviderDefinition,
-            ProviderErrorKind, ProviderLink, ProviderSnapshot,
+            ApiKeyStatus, ProviderDefinition, ProviderErrorKind, ProviderLink, ProviderSnapshot,
         },
         providers::{ProviderError, ProviderRegistry, UsageProvider},
+        test_support::{definition, session_metric},
     };
 
     use super::{mutate_api_key, resolve_provider_link, ApiKeyMutation};
@@ -350,26 +350,8 @@ mod tests {
 
     fn registry() -> ProviderRegistry {
         ProviderRegistry::from_definitions(vec![ProviderDefinition {
-            id: "provider".into(),
-            display_name: "Provider".into(),
-            short_name: "P".into(),
-            fallback_enabled: true,
-            local_usage_source_note: None,
             links: vec![ProviderLink::new("Status", "https://status.example.com/")],
-            metrics: vec![MetricDefinition::new(
-                "provider.session",
-                "Session",
-                MetricSource::Quota {
-                    source_id: "session".into(),
-                    session_window: true,
-                },
-                true,
-                true,
-                MetricSection::AlwaysVisible,
-                true,
-                Some("S"),
-                None,
-            )],
+            ..definition("provider", vec![session_metric("provider")])
         }])
         .unwrap()
     }

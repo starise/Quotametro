@@ -474,11 +474,11 @@ mod tests {
     use crate::{
         models::{
             MetricDefinition, MetricSection, MetricValue, MetricValueKind, ProviderSnapshot,
-            ProviderViewState, QuotaWindow, SnapshotSource, StatusMetric, StatusTone, UsageHistory,
-            ValueMetric,
+            ProviderViewState, QuotaWindow, SnapshotSource, StatusMetric, StatusTone, ValueMetric,
         },
         providers::{codex, cursor, ProviderRegistry},
         settings::default_settings,
+        test_support::empty_snapshot,
     };
 
     use super::{
@@ -593,7 +593,7 @@ mod tests {
     }
 
     #[test]
-    fn mac_text_to_bars_transition_explicitly_clears_the_native_title() {
+    fn mac_menu_bar_presentation_follows_the_selected_style() {
         let groups = vec![TrayGroup {
             provider_id: "codex".into(),
             metrics: vec![TrayMetric {
@@ -680,44 +680,11 @@ mod tests {
     #[test]
     fn pinned_quota_metrics_resolve_in_layout_order() {
         let snapshot = ProviderSnapshot {
-            provider_id: "codex".into(),
-            plan: None,
             quotas: vec![
-                QuotaWindow {
-                    id: "session".into(),
-                    label: "Session".into(),
-                    used_percent: 25.0,
-                    resets_at: None,
-                    period_seconds: 18_000,
-                    format: crate::models::QuotaFormat::Percent,
-                    used_value: None,
-                    limit_value: None,
-                    unit: None,
-                    estimated: false,
-                    source_note: None,
-                    currency: None,
-                },
-                QuotaWindow {
-                    id: "weekly".into(),
-                    label: "Weekly".into(),
-                    used_percent: 60.0,
-                    resets_at: None,
-                    period_seconds: 604_800,
-                    format: crate::models::QuotaFormat::Percent,
-                    used_value: None,
-                    limit_value: None,
-                    unit: None,
-                    estimated: false,
-                    source_note: None,
-                    currency: None,
-                },
+                QuotaWindow::percent("session", "Session", 25.0, None, 18_000),
+                QuotaWindow::percent("weekly", "Weekly", 60.0, None, 604_800),
             ],
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("codex")
         };
         let provider_state = ProviderViewState {
             snapshot: Some(snapshot),
@@ -778,28 +745,14 @@ mod tests {
     #[test]
     fn count_quota_display_changes_text_and_fill_but_not_status_fraction() {
         let snapshot = ProviderSnapshot {
-            provider_id: "cursor".into(),
-            plan: None,
             quotas: vec![QuotaWindow {
-                id: "requests".into(),
-                label: "Requests".into(),
-                used_percent: 25.0,
-                resets_at: None,
-                period_seconds: 2_592_000,
                 format: crate::models::QuotaFormat::Count,
                 used_value: Some(25.0),
                 limit_value: Some(100.0),
                 unit: Some("searches".into()),
-                estimated: false,
-                source_note: None,
-                currency: None,
+                ..QuotaWindow::percent("requests", "Requests", 25.0, None, 2_592_000)
             }],
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("cursor")
         };
         let catalog = ProviderRegistry::from_definitions(vec![cursor::definition()]).unwrap();
         let definition = catalog.metric("cursor.requests").unwrap();
@@ -841,34 +794,21 @@ mod tests {
 
     fn session_quota(used_percent: f64, resets_in: Option<Duration>) -> QuotaWindow {
         let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
-        QuotaWindow {
-            id: "session".into(),
-            label: "Session".into(),
+        QuotaWindow::percent(
+            "session",
+            "Session",
             used_percent,
-            resets_at: resets_in.map(|delay| now + delay),
-            period_seconds: 18_000,
-            format: crate::models::QuotaFormat::Percent,
-            used_value: None,
-            limit_value: None,
-            unit: None,
-            estimated: false,
-            source_note: None,
-            currency: None,
-        }
+            resets_in.map(|delay| now + delay),
+            18_000,
+        )
     }
 
     fn session_status(quota: QuotaWindow) -> Option<QuotaStatus> {
         let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
         let snapshot = ProviderSnapshot {
-            provider_id: "codex".into(),
-            plan: None,
             quotas: vec![quota],
-            value_metrics: Vec::new(),
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
             refreshed_at: now,
+            ..empty_snapshot("codex")
         };
         let catalog = ProviderRegistry::from_definitions(vec![codex::definition()]).unwrap();
         let definition = catalog.metric("codex.session").unwrap();
@@ -980,9 +920,6 @@ mod tests {
     #[test]
     fn pinned_value_metrics_keep_numeric_values_outside_quota_bars() {
         let snapshot = ProviderSnapshot {
-            provider_id: "codex".into(),
-            plan: None,
-            quotas: Vec::new(),
             value_metrics: vec![ValueMetric {
                 id: "credits".into(),
                 label: "Extra Usage".into(),
@@ -1005,11 +942,7 @@ mod tests {
                 expiries_at: Vec::new(),
                 resets: Vec::new(),
             }],
-            status_metrics: Vec::new(),
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("codex")
         };
         let catalog = ProviderRegistry::from_definitions(vec![codex::definition()]).unwrap();
         let metric = super::tray_metric(
@@ -1027,10 +960,6 @@ mod tests {
     #[test]
     fn pinned_status_metrics_keep_text_and_never_create_a_gauge() {
         let snapshot = ProviderSnapshot {
-            provider_id: "grok".into(),
-            plan: None,
-            quotas: Vec::new(),
-            value_metrics: Vec::new(),
             status_metrics: vec![StatusMetric {
                 id: "payAsYouGo".into(),
                 label: "Extra Usage".into(),
@@ -1038,10 +967,7 @@ mod tests {
                 tone: StatusTone::Positive,
                 subtitle: None,
             }],
-            notices: Vec::new(),
-            usage: UsageHistory::default(),
-            warnings: Vec::new(),
-            refreshed_at: Utc::now(),
+            ..empty_snapshot("grok")
         };
         let definition = MetricDefinition::status(
             "grok.payAsYouGo",
