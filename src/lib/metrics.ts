@@ -3,6 +3,7 @@ import type {
   ProviderCatalog,
   ProviderDefinition,
   ProviderSnapshot,
+  ValueMetric,
 } from './types';
 
 export class ProviderCatalogIndex {
@@ -68,6 +69,10 @@ export function usageSourceNote(catalog: ProviderCatalogIndex, snapshot: Provide
     snapshot.usage.yesterday?.modelBreakdown?.sourceNote ??
     catalog.localUsageSourceNote(snapshot.providerId)
   );
+}
+
+export function hasEstimatedValue(metric: ValueMetric | null | undefined) {
+  return metric?.values.some((value) => value.estimated) ?? false;
 }
 
 export const emptyProviderCatalog = new ProviderCatalogIndex({ providers: [] });

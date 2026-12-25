@@ -56,15 +56,18 @@
     }
     return usageDisplay === 'left' ? `${used.toFixed(0)}% used` : `${remaining.toFixed(0)}% left`;
   });
-  const { reading, fillPercent, pace, severity, showPace, paceLabel, freshSession } = $derived(row);
+  const {
+    reading,
+    fillPercent,
+    pace,
+    severity,
+    showPace,
+    runsOut,
+    paceTickPercent,
+    paceLabel,
+    freshSession,
+  } = $derived(row);
   const paceDetail = $derived(paceTooltip(pace));
-  const paceTickPercent = $derived(
-    pace.evenPacePercent === null
-      ? null
-      : usageDisplay === 'left'
-        ? 100 - pace.evenPacePercent
-        : pace.evenPacePercent,
-  );
   const resetTooltip = $derived(
     quota.resetsAt
       ? formatReset(
@@ -92,7 +95,7 @@
       {/if}
     </h2>
     {#if showPace}
-      {#if pace.severity === 'spent' || pace.severity === 'runningOut'}
+      {#if runsOut}
         {#if pace.severity === 'runningOut' && paceLabel}
           <button
             type="button"
@@ -139,10 +142,10 @@
         style={`--fill-percent: ${fillPercent}%`}
       ></span>
     </div>
-    {#if showPace && paceTickPercent !== null}
+    {#if paceTickPercent !== null}
       <span
         class="meter__pace"
-        style={`--pace-percent: ${Math.min(100, Math.max(0, paceTickPercent))}%`}
+        style={`--pace-percent: ${paceTickPercent}%`}
         aria-hidden="true"
       ></span>
     {/if}

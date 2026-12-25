@@ -3,6 +3,7 @@
   import { HoverDetail } from './hoverDetail.svelte';
   import Icon from './Icon.svelte';
   import { formatMetricValue } from './metricFormat';
+  import { hasEstimatedValue } from './metrics';
   import { formatReset } from './pacing';
   import ResetCreditsDetail from './ResetCreditsDetail.svelte';
   import type { ValueMetric } from './types';
@@ -22,7 +23,7 @@
   let detailTrigger = $state<HTMLButtonElement>();
   let restoringTriggerFocus = false;
   const showsResetDetail = $derived(metric?.id === 'rateLimitResets');
-  const hasEstimatedValue = $derived(metric?.values.some((value) => value.estimated) ?? false);
+  const estimated = $derived(hasEstimatedValue(metric));
 
   const reading = $derived(
     metric?.values
@@ -124,7 +125,7 @@
         <i class="expiry-dot expiry-dot--{expirySeverity}" aria-hidden="true"></i>
       {/if}
       {reading}
-      {#if hasEstimatedValue}
+      {#if estimated}
         <span
           class="value-estimate"
           data-tooltip="Estimated locally, so it may differ from billed usage."
@@ -137,7 +138,7 @@
   {:else}
     <span class="value-reading" data-tooltip={tooltip}>
       {reading}
-      {#if hasEstimatedValue}
+      {#if estimated}
         <span
           class="value-estimate"
           data-tooltip="Estimated locally, so it may differ from billed usage."

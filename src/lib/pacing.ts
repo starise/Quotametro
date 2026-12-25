@@ -112,11 +112,14 @@ export function presentQuota(
         : pace.severity === 'close'
           ? 'caution'
           : 'critical';
+  const runsOut = pace.severity === 'runningOut' || pace.severity === 'spent';
   const showPace =
+    runsOut ||
     pace.severity === 'close' ||
-    pace.severity === 'runningOut' ||
-    pace.severity === 'spent' ||
     (settings.alwaysShowPacing && pace.severity === 'healthy');
+  const evenPace = showPace ? pace.evenPacePercent : null;
+  const paceTickPercent =
+    evenPace === null ? null : usageDisplay === 'left' ? 100 - evenPace : evenPace;
   let paceLabel: string | null = null;
   if (pace.severity === 'spent') paceLabel = 'Limit reached';
   else if (pace.severity === 'runningOut') {
@@ -136,6 +139,8 @@ export function presentQuota(
     pace,
     severity,
     showPace,
+    runsOut,
+    paceTickPercent,
     paceLabel,
     freshSession,
     resetLabel: freshSession
