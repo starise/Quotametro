@@ -2,20 +2,16 @@ use std::time::Duration;
 
 use reqwest::{blocking::Client, StatusCode};
 use serde::Deserialize;
-use serde_json::Value;
 
 use super::GrokError;
+use crate::providers::http::{self, HttpError};
+
+pub use crate::providers::http::JsonResponse as GrokResponse;
 
 const CREDITS_URL: &str = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const SETTINGS_URL: &str = "https://cli-chat-proxy.grok.com/v1/settings";
 const REFRESH_URL: &str = "https://auth.x.ai/oauth2/token";
 const TOKEN_AUTH_HEADER: &str = "xai-grok-cli";
-
-#[derive(Debug)]
-pub struct GrokResponse {
-    pub status: StatusCode,
-    pub body: Value,
-}
 
 #[derive(Debug, Deserialize)]
 pub struct TokenRefresh {
@@ -48,14 +44,8 @@ impl GrokClient {
         refresh_url: &str,
         timeout: Duration,
     ) -> Result<Self, GrokError> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(timeout)
-            .user_agent(concat!("Quotametro/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|_| GrokError::ConnectionFailed)?;
         Ok(Self {
-            client,
+            client: http::client(timeout).map_err(|_| GrokError::ConnectionFailed)?,
             credits_url: credits_url.to_owned(),
             settings_url: settings_url.to_owned(),
             refresh_url: refresh_url.to_owned(),
@@ -76,30 +66,11 @@ impl GrokClient {
         access_token: &str,
         endpoint: &str,
     ) -> Result<GrokResponse, GrokError> {
-        let started = std::time::Instant::now();
-        let response = self
-            .send_request(|| {
-                self.client
-                    .get(url)
-                    .bearer_auth(access_token.trim())
-                    .header("X-XAI-Token-Auth", TOKEN_AUTH_HEADER)
-                    .header("Accept", "application/json")
-            })
-            .map_err(|_| {
-                crate::app_warn!("http", "grok {endpoint} request failed (transport)");
-                GrokError::ConnectionFailed
-            })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "grok {endpoint} HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
-        let text = response.text().map_err(|_| GrokError::InvalidResponse)?;
-        Ok(GrokResponse {
-            status,
-            body: serde_json::from_str(&text).unwrap_or(Value::Null),
+        let request = http::bearer_get(&self.client, url, access_token.trim())
+            .header("X-XAI-Token-Auth", TOKEN_AUTH_HEADER);
+        http::send(request, &format!("grok {endpoint}")).map_err(|error| match error {
+            HttpError::Transport { .. } => GrokError::ConnectionFailed,
+            HttpError::UnreadableBody(_) => GrokError::InvalidResponse,
         })
     }
 
@@ -108,27 +79,20 @@ impl GrokClient {
         refresh_token: &str,
         client_id: &str,
     ) -> Result<TokenRefresh, GrokError> {
-        let started = std::time::Instant::now();
         crate::app_info!("auth:grok", "token refresh attempt");
-        let response = self
-            .send_request(|| {
-                self.client.post(&self.refresh_url).form(&[
-                    ("grant_type", "refresh_token"),
-                    ("client_id", client_id),
-                    ("refresh_token", refresh_token),
-                ])
-            })
-            .map_err(|_| {
-                crate::app_warn!("auth:grok", "token refresh failed (transport)");
-                GrokError::ConnectionFailed
-            })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "grok token refresh HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
+        let request = self.client.post(&self.refresh_url).form(&[
+            ("grant_type", "refresh_token"),
+            ("client_id", client_id),
+            ("refresh_token", refresh_token),
+        ]);
+        let (status, body) = match http::send_with_headers(request, "grok token refresh", || {
+            crate::app_warn!("auth:grok", "token refresh failed (transport)");
+        }) {
+            Ok((response, _)) => (response.status, Some(response.body)),
+            // A rejected refresh is decided by its status, so the body does not matter.
+            Err(HttpError::UnreadableBody(status)) => (status, None),
+            Err(HttpError::Transport { .. }) => return Err(GrokError::ConnectionFailed),
+        };
         if !status.is_success() {
             return Err(
                 if matches!(
@@ -141,45 +105,15 @@ impl GrokClient {
                 },
             );
         }
-        let mut refreshed: TokenRefresh =
-            response.json().map_err(|_| GrokError::InvalidResponse)?;
+        let mut refreshed: TokenRefresh = body
+            .and_then(|body| serde_json::from_value(body).ok())
+            .ok_or(GrokError::InvalidResponse)?;
         refreshed.access_token = refreshed.access_token.trim().to_owned();
         if refreshed.access_token.is_empty() {
             return Err(GrokError::Expired);
         }
         crate::app_info!("auth:grok", "token refresh succeeded");
         Ok(refreshed)
-    }
-
-    #[cfg(not(test))]
-    fn send_request(
-        &self,
-        request: impl Fn() -> reqwest::blocking::RequestBuilder,
-    ) -> Result<reqwest::blocking::Response, reqwest::Error> {
-        request().send()
-    }
-
-    #[cfg(test)]
-    fn send_request(
-        &self,
-        request: impl Fn() -> reqwest::blocking::RequestBuilder,
-    ) -> Result<reqwest::blocking::Response, reqwest::Error> {
-        // Windows CI can transiently reject short-lived loopback connections. Production keeps
-        // the single-attempt implementation above; only local HTTP tests receive this tolerance.
-        const ATTEMPTS: usize = 3;
-        let mut last_error = None;
-        for attempt in 0..ATTEMPTS {
-            match request().send() {
-                Ok(response) => return Ok(response),
-                Err(error) => {
-                    last_error = Some(error);
-                    if attempt + 1 < ATTEMPTS {
-                        std::thread::sleep(Duration::from_millis(10));
-                    }
-                }
-            }
-        }
-        Err(last_error.expect("at least one test request attempt"))
     }
 
     #[cfg(test)]
@@ -234,6 +168,28 @@ mod tests {
         assert!(body.contains("grant_type=refresh_token"));
         assert!(body.contains("client_id=client+id%26%3D%2B%2F%3F%25"));
         assert!(body.contains("refresh_token=refresh+token%26%3D%2B%2F%3F%25"));
+    }
+
+    #[test]
+    fn a_rejected_refresh_with_an_unreadable_body_is_still_expired() {
+        for (status, expired) in [(400, true), (401, true), (403, true), (500, false)] {
+            // "zz" is not a chunk size, so the headers arrive but reading the body fails.
+            let url = test_http::serve_once(status, &[("Transfer-Encoding", "chunked")], "zz\r\n");
+            let client = GrokClient::for_test(&url, &url, &url, Duration::from_secs(1));
+            assert!(matches!(
+                client.fetch_credits("secret"),
+                Err(GrokError::InvalidResponse)
+            ));
+
+            let url = test_http::serve_once(status, &[("Transfer-Encoding", "chunked")], "zz\r\n");
+            let client = GrokClient::for_test(&url, &url, &url, Duration::from_secs(1));
+            let error = client.refresh_token("refresh", "client").unwrap_err();
+            assert_eq!(
+                matches!(error, GrokError::Expired),
+                expired,
+                "{status}: {error}"
+            );
+        }
     }
 
     #[test]

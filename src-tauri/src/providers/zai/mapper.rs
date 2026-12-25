@@ -1,8 +1,7 @@
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 
 use crate::models::{QuotaFormat, QuotaWindow};
-use crate::providers::json::number;
+use crate::providers::json::{millis_time, non_empty, number};
 
 use super::ZaiError;
 
@@ -38,9 +37,7 @@ pub fn plan_name(body: &Value) -> Option<String> {
         .first()?
         .get("productName")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
+        .and_then(non_empty)
 }
 
 pub fn map_quota(body: &Value) -> Result<Vec<QuotaWindow>, ZaiError> {
@@ -148,20 +145,16 @@ fn percent_quota(
         TokenWindowKind::Session => ("session", "Session"),
         TokenWindowKind::Weekly => ("weekly", "Weekly"),
     };
-    Ok(QuotaWindow {
-        id: id.into(),
-        label: label.into(),
+    Ok(QuotaWindow::percent(
+        id,
+        label,
         used_percent,
-        resets_at: reset_time(entry.get("nextResetTime")),
-        period_seconds: window.period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    })
+        entry
+            .get("nextResetTime")
+            .and_then(number)
+            .and_then(millis_time),
+        window.period_seconds,
+    ))
 }
 
 fn mcp_quota(entry: &serde_json::Map<String, Value>) -> Result<QuotaWindow, ZaiError> {
@@ -183,7 +176,10 @@ fn mcp_quota(entry: &serde_json::Map<String, Value>) -> Result<QuotaWindow, ZaiE
         } else {
             0.0
         },
-        resets_at: reset_time(entry.get("nextResetTime")),
+        resets_at: entry
+            .get("nextResetTime")
+            .and_then(number)
+            .and_then(millis_time),
         period_seconds: MONTHLY_PERIOD_SECONDS,
         format: QuotaFormat::Count,
         used_value: Some(used),
@@ -198,14 +194,6 @@ fn mcp_quota(entry: &serde_json::Map<String, Value>) -> Result<QuotaWindow, ZaiE
 fn matches_limit(entry: &serde_json::Map<String, Value>, expected: &str) -> bool {
     entry.get("type").and_then(Value::as_str) == Some(expected)
         || entry.get("name").and_then(Value::as_str) == Some(expected)
-}
-
-fn reset_time(value: Option<&Value>) -> Option<DateTime<Utc>> {
-    let milliseconds = value.and_then(number)?;
-    if milliseconds < i64::MIN as f64 || milliseconds > i64::MAX as f64 {
-        return None;
-    }
-    DateTime::from_timestamp_millis(milliseconds.trunc() as i64)
 }
 
 #[cfg(test)]

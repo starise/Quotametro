@@ -10,6 +10,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 use super::{database::open_read_only, OpenCodeError};
 use crate::provider_environment::{expand_home, home_directory};
+use crate::providers::json::non_empty;
 
 const MAX_AUTH_FILE_BYTES: u64 = 1024 * 1024;
 const DEFAULT_DATABASE: &str = "opencode.db";
@@ -178,11 +179,6 @@ fn active_database(data_directory: &Path, configured: Option<String>) -> Option<
         Some(name) => Some(data_directory.join(name)),
         None => Some(data_directory.join(DEFAULT_DATABASE)),
     }
-}
-
-fn non_empty(value: String) -> Option<String> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| value.to_owned())
 }
 
 #[cfg(test)]

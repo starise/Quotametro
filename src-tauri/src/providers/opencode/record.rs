@@ -2,7 +2,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 
 use crate::pricing::{ModelPricing, TokenBreakdown};
-use crate::providers::json::number;
+use crate::providers::json::{non_empty, number};
 
 pub(crate) const GO_PROVIDER_ID: &str = "opencode-go";
 pub(super) const EPOCH_MILLISECONDS_THRESHOLD: i64 = 100_000_000_000;
@@ -334,9 +334,4 @@ fn stored_cost(value: &Value, names: &[&str]) -> StoredCost {
         Some(cost) if cost >= 0.0 => StoredCost::Exact(cost),
         _ => StoredCost::Invalid,
     }
-}
-
-fn non_empty(value: impl AsRef<str>) -> Option<String> {
-    let value = value.as_ref().trim();
-    (!value.is_empty()).then(|| value.to_owned())
 }

@@ -1,9 +1,14 @@
 use std::{collections::HashMap, time::Duration};
 
-use reqwest::{blocking::Client, header::HeaderMap, StatusCode};
+use reqwest::{
+    blocking::{Client, RequestBuilder},
+    header::HeaderMap,
+    StatusCode,
+};
 use serde_json::Value;
 
 use super::CodexError;
+use crate::providers::http::{self, HttpError};
 
 const USAGE_URL: &str = "https://chatgpt.com/backend-api/wham/usage";
 const RESET_CREDITS_URL: &str = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits";
@@ -40,14 +45,8 @@ impl CodexClient {
         consume_reset_credit_url: &str,
         timeout: Duration,
     ) -> Result<Self, CodexError> {
-        let client = Client::builder()
-            .connect_timeout(Duration::from_secs(8))
-            .timeout(timeout)
-            .user_agent(concat!("Quotametro/", env!("CARGO_PKG_VERSION")))
-            .build()
-            .map_err(|_| CodexError::ConnectionFailed)?;
         Ok(Self {
-            client,
+            client: http::client(timeout).map_err(|_| CodexError::ConnectionFailed)?,
             usage_url: usage_url.to_owned(),
             reset_credits_url: reset_credits_url.to_owned(),
             consume_reset_credit_url: consume_reset_credit_url.to_owned(),
@@ -59,37 +58,9 @@ impl CodexClient {
         access_token: &str,
         account_id: Option<&str>,
     ) -> Result<UsageResponse, CodexError> {
-        let started = std::time::Instant::now();
-        let mut request = self
-            .client
-            .get(&self.usage_url)
-            .bearer_auth(access_token)
-            .header("Accept", "application/json");
-        if let Some(account_id) = account_id.filter(|value| !value.is_empty()) {
-            request = request.header("ChatGPT-Account-Id", account_id);
-        }
-        let response = request.send().map_err(|_| {
-            crate::app_warn!("http", "codex usage request failed (transport)");
-            CodexError::ConnectionFailed
-        })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "codex usage HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
-        let headers = normalized_headers(response.headers());
-        let text = response.text().map_err(|_| CodexError::InvalidResponse)?;
-        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if status.is_success() && body.is_null() {
-            return Err(CodexError::InvalidResponse);
-        }
-        Ok(UsageResponse {
-            status,
-            headers,
-            body,
-        })
+        let request = http::bearer_get(&self.client, &self.usage_url, access_token);
+        let response = send(request, account_id, "codex usage", "request failed")?;
+        require_json_on_success(response)
     }
 
     pub fn fetch_reset_credits(
@@ -97,39 +68,11 @@ impl CodexClient {
         access_token: &str,
         account_id: Option<&str>,
     ) -> Result<UsageResponse, CodexError> {
-        let started = std::time::Instant::now();
-        let mut request = self
-            .client
-            .get(&self.reset_credits_url)
-            .bearer_auth(access_token)
-            .header("Accept", "application/json")
+        let request = http::bearer_get(&self.client, &self.reset_credits_url, access_token)
             .header("OpenAI-Beta", "codex-1")
             .header("originator", "Codex Desktop");
-        if let Some(account_id) = account_id.filter(|value| !value.is_empty()) {
-            request = request.header("ChatGPT-Account-Id", account_id);
-        }
-        let response = request.send().map_err(|_| {
-            crate::app_warn!("http", "codex reset-credit request failed (transport)");
-            CodexError::ConnectionFailed
-        })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "codex reset-credit HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
-        let headers = normalized_headers(response.headers());
-        let text = response.text().map_err(|_| CodexError::InvalidResponse)?;
-        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-        if status.is_success() && body.is_null() {
-            return Err(CodexError::InvalidResponse);
-        }
-        Ok(UsageResponse {
-            status,
-            headers,
-            body,
-        })
+        let response = send(request, account_id, "codex reset-credit", "request failed")?;
+        require_json_on_success(response)
     }
 
     pub fn consume_reset_credit(
@@ -139,8 +82,7 @@ impl CodexClient {
         credit_id: &str,
         redeem_request_id: &str,
     ) -> Result<UsageResponse, CodexError> {
-        let started = std::time::Instant::now();
-        let mut request = self
+        let request = self
             .client
             .post(&self.consume_reset_credit_url)
             .bearer_auth(access_token)
@@ -151,29 +93,38 @@ impl CodexClient {
                 "credit_id": credit_id,
                 "redeem_request_id": redeem_request_id,
             }));
-        if let Some(account_id) = account_id.filter(|value| !value.is_empty()) {
-            request = request.header("ChatGPT-Account-Id", account_id);
-        }
-        let response = request.send().map_err(|_| {
-            crate::app_warn!("http", "codex reset-credit consume failed (transport)");
-            CodexError::ConnectionFailed
-        })?;
-        let status = response.status();
-        crate::app_debug!(
-            "http",
-            "codex reset-credit consume HTTP {} ({}ms)",
-            status.as_u16(),
-            started.elapsed().as_millis()
-        );
-        let headers = normalized_headers(response.headers());
-        let text = response.text().map_err(|_| CodexError::InvalidResponse)?;
-        let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-        Ok(UsageResponse {
-            status,
-            headers,
-            body,
-        })
+        send(request, account_id, "codex reset-credit consume", "failed")
     }
+}
+
+fn send(
+    mut request: RequestBuilder,
+    account_id: Option<&str>,
+    label: &str,
+    transport_failure: &str,
+) -> Result<UsageResponse, CodexError> {
+    if let Some(account_id) = account_id.filter(|value| !value.is_empty()) {
+        request = request.header("ChatGPT-Account-Id", account_id);
+    }
+    let (response, headers) = http::send_with_headers(request, label, || {
+        crate::app_warn!("http", "{label} {transport_failure} (transport)");
+    })
+    .map_err(|error| match error {
+        HttpError::Transport { .. } => CodexError::ConnectionFailed,
+        HttpError::UnreadableBody(_) => CodexError::InvalidResponse,
+    })?;
+    Ok(UsageResponse {
+        status: response.status,
+        headers: normalized_headers(&headers),
+        body: response.body,
+    })
+}
+
+fn require_json_on_success(response: UsageResponse) -> Result<UsageResponse, CodexError> {
+    if response.status.is_success() && response.body.is_null() {
+        return Err(CodexError::InvalidResponse);
+    }
+    Ok(response)
 }
 
 fn normalized_headers(headers: &HeaderMap) -> HashMap<String, String> {
@@ -249,6 +200,27 @@ mod tests {
         assert!(request
             .to_ascii_lowercase()
             .contains("chatgpt-account-id: account-id"));
+    }
+
+    #[test]
+    fn consume_accepts_a_success_body_that_is_not_json() {
+        let base = test_http::serve_once(200, &[], "OK");
+        let response = client(&base)
+            .consume_reset_credit("secret-token", None, "credit-1", "redeem-1")
+            .unwrap();
+
+        assert_eq!(response.status, StatusCode::OK);
+        assert!(response.body.is_null());
+    }
+
+    #[test]
+    fn reset_credits_reject_a_success_body_that_is_not_json() {
+        let base = test_http::serve_once(200, &[], "OK");
+        let error = client(&base)
+            .fetch_reset_credits("secret-token", None)
+            .unwrap_err();
+
+        assert!(matches!(error, CodexError::InvalidResponse));
     }
 
     #[test]

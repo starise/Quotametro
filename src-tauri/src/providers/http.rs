@@ -2,6 +2,7 @@ use std::time::{Duration, Instant};
 
 use reqwest::{
     blocking::{Client, RequestBuilder},
+    header::HeaderMap,
     StatusCode,
 };
 use serde_json::Value;
@@ -35,9 +36,21 @@ pub fn bearer_get(client: &Client, url: &str, api_key: &str) -> RequestBuilder {
 /// Sends the request and parses the body as JSON, or `Value::Null` when it is
 /// not JSON. `label` is logged, so it must not contain secrets.
 pub fn send(request: RequestBuilder, label: &str) -> Result<JsonResponse, HttpError> {
+    send_with_headers(request, label, || {
+        crate::app_warn!("http", "{label} request failed (transport)");
+    })
+    .map(|(response, _)| response)
+}
+
+/// [`send`] that also returns the response headers and lets the caller log a transport failure.
+pub fn send_with_headers(
+    request: RequestBuilder,
+    label: &str,
+    log_transport_failure: impl FnOnce(),
+) -> Result<(JsonResponse, HeaderMap), HttpError> {
     let started = Instant::now();
     let response = request.send().map_err(|error| {
-        crate::app_warn!("http", "{label} request failed (transport)");
+        log_transport_failure();
         HttpError::Transport {
             timed_out: error.is_timeout(),
         }
@@ -49,9 +62,10 @@ pub fn send(request: RequestBuilder, label: &str) -> Result<JsonResponse, HttpEr
         status.as_u16(),
         started.elapsed().as_millis()
     );
+    let headers = response.headers().clone();
     let text = response
         .text()
         .map_err(|_| HttpError::UnreadableBody(status))?;
     let body = serde_json::from_str(&text).unwrap_or(Value::Null);
-    Ok(JsonResponse { status, body })
+    Ok((JsonResponse { status, body }, headers))
 }

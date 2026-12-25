@@ -1,9 +1,4 @@
-use std::{
-    fs,
-    path::PathBuf,
-    sync::{Arc, Mutex, MutexGuard},
-    time::Duration,
-};
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
 
 use chrono::{TimeZone, Utc};
 use tempfile::TempDir;
@@ -23,8 +18,6 @@ use crate::{
 };
 
 const CREDITS: &str = include_str!("fixtures/credits.json");
-// Keep the short-lived loopback servers deterministic on heavily loaded Windows runners.
-static TEST_SERVER_LOCK: Mutex<()> = Mutex::new(());
 
 fn now() -> chrono::DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 6, 18, 12, 0, 0).unwrap()
@@ -425,7 +418,6 @@ fn credential_probe_and_missing_login_are_typed() {
 
 struct TestServer {
     server: FakeServer,
-    _guard: MutexGuard<'static, ()>,
 }
 
 impl TestServer {
@@ -433,17 +425,11 @@ impl TestServer {
         expected: usize,
         mut handler: impl FnMut(&str) -> (u16, String) + Send + 'static,
     ) -> Self {
-        let guard = TEST_SERVER_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let server = test_http::serve(expected, move |request| {
             let (status, body) = handler(request);
             Response::new(status, body)
         });
-        Self {
-            server,
-            _guard: guard,
-        }
+        Self { server }
     }
 
     fn client(&self) -> GrokClient {

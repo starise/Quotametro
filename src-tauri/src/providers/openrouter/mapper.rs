@@ -1,6 +1,6 @@
 use serde_json::Value;
 
-use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
+use crate::models::{QuotaFormat, QuotaWindow, ValueMetric};
 use crate::providers::json::number;
 
 #[derive(Debug, Default, PartialEq)]
@@ -33,7 +33,7 @@ pub fn map_credits(data: &serde_json::Map<String, Value>) -> CreditsMetrics {
         quota: total
             .filter(|total| *total > 0.0)
             .map(|total| dollars_quota("credits", "Credits", used, total)),
-        balance: total.map(|total| dollars_value("balance", "Balance", total - used)),
+        balance: total.map(|total| ValueMetric::dollars("balance", "Balance", total - used)),
     }
 }
 
@@ -47,7 +47,7 @@ pub fn map_key(data: &serde_json::Map<String, Value>) -> KeyMetrics {
     .filter_map(|(id, label, field)| {
         data.get(field)
             .and_then(number)
-            .map(|value| dollars_value(id, label, value.max(0.0)))
+            .map(|value| ValueMetric::dollars(id, label, value.max(0.0)))
     })
     .collect();
     let quota = data
@@ -97,22 +97,6 @@ fn dollars_quota(id: &str, label: &str, used: f64, limit: f64) -> QuotaWindow {
         estimated: false,
         source_note: None,
         currency: None,
-    }
-}
-
-fn dollars_value(id: &str, label: &str, number: f64) -> ValueMetric {
-    ValueMetric {
-        id: id.into(),
-        label: label.into(),
-        values: vec![MetricValue {
-            number,
-            kind: MetricValueKind::Dollars,
-            label: None,
-            estimated: false,
-            currency: None,
-        }],
-        expiries_at: Vec::new(),
-        resets: Vec::new(),
     }
 }
 

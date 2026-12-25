@@ -1,8 +1,8 @@
 use chrono::{DateTime, Duration, Utc};
 use serde_json::Value;
 
-use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
-use crate::providers::json::number;
+use crate::models::{MetricValue, MetricValueKind, QuotaWindow, ValueMetric};
+use crate::providers::json::{capitalize, number, trimmed};
 
 use super::{client::UsageResponse, CodexError};
 
@@ -328,20 +328,13 @@ fn map_window(
         .and_then(|window| window.get("limit_window_seconds").and_then(number))
         .map(|value| value.max(0.0) as u64)
         .unwrap_or(default_period);
-    Some(QuotaWindow {
-        id: id.to_owned(),
-        label: label.to_owned(),
+    Some(QuotaWindow::percent(
+        id,
+        label,
         used_percent,
         resets_at,
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    })
+    ))
 }
 
 fn map_reset_credits(body: &Value, dedicated: Option<&UsageResponse>) -> Option<ValueMetric> {
@@ -364,18 +357,10 @@ fn map_reset_credits(body: &Value, dedicated: Option<&UsageResponse>) -> Option<
         .filter_map(|credit| parse_expiry(credit.get("expires_at")))
         .collect::<Vec<_>>();
     expiries_at.sort();
+    let available = MetricValue::new(count.floor(), MetricValueKind::Count, Some("available"));
     Some(ValueMetric {
-        id: "rateLimitResets".into(),
-        label: "Rate Limit Resets".into(),
-        values: vec![MetricValue {
-            number: count.floor(),
-            kind: MetricValueKind::Count,
-            label: Some("available".into()),
-            estimated: false,
-            currency: None,
-        }],
         expiries_at,
-        resets: Vec::new(),
+        ..ValueMetric::new("rateLimitResets", "Rate Limit Resets", vec![available])
     })
 }
 
@@ -400,28 +385,18 @@ fn reset_credits_source<'a>(
 
 fn credits_metric(remaining: f64) -> ValueMetric {
     let credits = remaining.max(0.0).floor();
-    ValueMetric {
-        id: "credits".into(),
-        label: "Extra Usage".into(),
-        values: vec![
+    let dollars = MetricValue::new(credits * CREDIT_USD_RATE, MetricValueKind::Dollars, None);
+    ValueMetric::new(
+        "credits",
+        "Extra Usage",
+        vec![
             MetricValue {
-                number: credits * CREDIT_USD_RATE,
-                kind: MetricValueKind::Dollars,
-                label: None,
                 estimated: true,
-                currency: None,
+                ..dollars
             },
-            MetricValue {
-                number: credits,
-                kind: MetricValueKind::Count,
-                label: Some("credits".into()),
-                estimated: false,
-                currency: None,
-            },
+            MetricValue::new(credits, MetricValueKind::Count, Some("credits")),
         ],
-        expiries_at: Vec::new(),
-        resets: Vec::new(),
-    }
+    )
 }
 
 fn read_credits_remaining(response: &UsageResponse) -> Option<f64> {
@@ -463,24 +438,11 @@ fn header_number(response: &UsageResponse, name: &str) -> Option<f64> {
 }
 
 fn format_plan(value: Option<&Value>) -> Option<String> {
-    let raw = value?.as_str()?.trim();
-    if raw.is_empty() {
-        return None;
-    }
+    let raw = trimmed(value?.as_str()?)?;
     Some(match raw.to_ascii_lowercase().as_str() {
         "prolite" => "Pro 5x".to_owned(),
         "pro" => "Pro 20x".to_owned(),
-        _ => raw
-            .split('_')
-            .map(|part| {
-                let mut characters = part.chars();
-                characters
-                    .next()
-                    .map(|first| first.to_uppercase().collect::<String>() + characters.as_str())
-                    .unwrap_or_default()
-            })
-            .collect::<Vec<_>>()
-            .join(" "),
+        _ => raw.split('_').map(capitalize).collect::<Vec<_>>().join(" "),
     })
 }
 

@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::models::{QuotaFormat, QuotaWindow};
+use crate::models::QuotaWindow;
 use crate::providers::json::number;
 
 use super::KimiError;
@@ -108,20 +108,13 @@ fn ratio_pool_quota(
         .get("used_ratio")
         .and_then(number)
         .filter(|value| *value >= 0.0)?;
-    Some(QuotaWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: (used_ratio * 100.0).clamp(0.0, 100.0),
-        resets_at: iso_time(pool.get("reset_time")),
+    Some(QuotaWindow::percent(
+        id,
+        label,
+        (used_ratio * 100.0).clamp(0.0, 100.0),
+        iso_time(pool.get("reset_time")),
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    })
+    ))
 }
 
 fn weekly_quota(body: &Value) -> Result<QuotaWindow, KimiError> {
@@ -144,20 +137,13 @@ fn weekly_quota(body: &Value) -> Result<QuotaWindow, KimiError> {
     } else {
         0.0
     };
-    Ok(QuotaWindow {
-        id: "weekly".into(),
-        label: "Weekly".into(),
+    Ok(QuotaWindow::percent(
+        "weekly",
+        "Weekly",
         used_percent,
-        resets_at: iso_time(usage.get("resetTime")),
-        period_seconds: WEEKLY_PERIOD_SECONDS,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    })
+        iso_time(usage.get("resetTime")),
+        WEEKLY_PERIOD_SECONDS,
+    ))
 }
 
 fn session_quota(body: &Value) -> Result<Option<QuotaWindow>, KimiError> {
@@ -194,20 +180,13 @@ fn session_quota(body: &Value) -> Result<Option<QuotaWindow>, KimiError> {
     };
     let period_seconds = window_period_seconds(entry).unwrap_or(DEFAULT_WINDOW_PERIOD_SECONDS);
 
-    Ok(Some(QuotaWindow {
-        id: "session".into(),
-        label: "Session".into(),
+    Ok(Some(QuotaWindow::percent(
+        "session",
+        "Session",
         used_percent,
-        resets_at: iso_time(detail.get("resetTime")),
+        iso_time(detail.get("resetTime")),
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    }))
+    )))
 }
 
 fn window_period_seconds(entry: &Value) -> Option<u64> {

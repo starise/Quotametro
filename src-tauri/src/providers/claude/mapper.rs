@@ -3,7 +3,7 @@ use reqwest::StatusCode;
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
-use crate::providers::json::number;
+use crate::providers::json::{capitalize, number, trimmed};
 
 use super::{auth::ClaudeOAuth, ClaudeError};
 
@@ -97,19 +97,12 @@ pub fn map_usage(
                         currency,
                     });
                 } else if used > 0.0 {
-                    value_metrics.push(ValueMetric {
-                        id: "extra".into(),
-                        label: "Extra Usage".into(),
-                        values: vec![MetricValue {
-                            number: used,
-                            kind: MetricValueKind::Dollars,
-                            label: Some("spent".into()),
-                            estimated: false,
-                            currency,
-                        }],
-                        expiries_at: Vec::new(),
-                        resets: Vec::new(),
-                    });
+                    let spent = MetricValue::new(used, MetricValueKind::Dollars, Some("spent"));
+                    value_metrics.push(ValueMetric::new(
+                        "extra",
+                        "Extra Usage",
+                        vec![MetricValue { currency, ..spent }],
+                    ));
                 }
             }
         }
@@ -164,20 +157,13 @@ fn append_percent(
     let Some(percent) = percent.filter(|value| value.is_finite()) else {
         return;
     };
-    output.push(QuotaWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: percent,
+    output.push(QuotaWindow::percent(
+        id,
+        label,
+        percent,
         resets_at,
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    });
+    ));
 }
 
 /// An ISO 4217 code such as `EUR`; anything else is ignored so the amount stays in dollars.
@@ -208,20 +194,11 @@ pub(super) fn reset_date(value: &Value) -> Option<DateTime<Utc>> {
 }
 
 pub(super) fn format_plan(credentials: &ClaudeOAuth) -> Option<String> {
-    let subscription = credentials.subscription_type.as_deref()?.trim();
-    if subscription.is_empty() {
-        return None;
-    }
+    let subscription = trimmed(credentials.subscription_type.as_deref()?)?;
     let mut plan = subscription
         .to_ascii_lowercase()
         .split_whitespace()
-        .map(|word| {
-            let mut chars = word.chars();
-            chars
-                .next()
-                .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
-                .unwrap_or_default()
-        })
+        .map(capitalize)
         .collect::<Vec<_>>()
         .join(" ");
     if let Some(multiplier) = credentials.rate_limit_tier.as_deref().and_then(|tier| {

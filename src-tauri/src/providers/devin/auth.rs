@@ -8,6 +8,8 @@ use std::{
 use rusqlite::{types::ValueRef, Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
+use crate::providers::json::non_empty;
+
 pub const DEFAULT_API_SERVER_URL: &str = "https://server.codeium.com";
 
 const AUTH_STATE_KEY: &str = "windsurfAuthStatus";
@@ -462,11 +464,6 @@ fn unique_paths(paths: Vec<PathBuf>) -> Vec<PathBuf> {
         .into_iter()
         .filter(|path| seen.insert(path.clone()))
         .collect()
-}
-
-fn non_empty(value: impl AsRef<str>) -> Option<String> {
-    let value = value.as_ref().trim();
-    (!value.is_empty()).then(|| value.to_owned())
 }
 
 #[cfg(test)]

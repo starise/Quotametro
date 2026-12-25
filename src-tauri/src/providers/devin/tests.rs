@@ -362,10 +362,10 @@ fn credential_file_precedes_app_auth_and_app_auth_is_a_failure_fallback() {
         Duration::from_secs(1),
     );
     let snapshot = provider
-        .refresh_candidates(
-            Some(auth("cli-token", &cli_base)),
-            Some(auth("app-token", "http://127.0.0.1:1")),
-        )
+        .refresh_auth_candidates(vec![
+            auth("cli-token", &cli_base),
+            auth("app-token", "http://127.0.0.1:1"),
+        ])
         .unwrap();
     assert_eq!(snapshot.plan.as_deref(), Some("Max"));
     let request = cli_request.finish().remove(0);
@@ -375,10 +375,10 @@ fn credential_file_precedes_app_auth_and_app_auth_is_a_failure_fallback() {
     let (expired_base, _) = capture_once(401, "{}");
     let (app_base, app_request) = capture_once(200, include_str!("fixtures/user_status.json"));
     let snapshot = provider
-        .refresh_candidates(
-            Some(auth("expired-token", &expired_base)),
-            Some(auth("app-token", &app_base)),
-        )
+        .refresh_auth_candidates(vec![
+            auth("expired-token", &expired_base),
+            auth("app-token", &app_base),
+        ])
         .unwrap();
     assert_eq!(snapshot.quotas.len(), 2);
     assert!(app_request.finish().remove(0).contains("app-token"));
@@ -448,7 +448,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
             Duration::from_secs(1),
         )
-        .refresh_candidates(Some(auth("private-token", &base)), None)
+        .refresh_auth_candidates(vec![auth("private-token", &base)])
         .unwrap_err();
         let error = crate::providers::ProviderError::from(error);
         assert_eq!(error.kind(), ProviderErrorKind::Authentication);
@@ -461,7 +461,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
             Duration::from_secs(1),
         )
-        .refresh_candidates(Some(auth("rate-secret", &base)), None)
+        .refresh_auth_candidates(vec![auth("rate-secret", &base)])
         .unwrap_err(),
     );
     assert_eq!(rate.kind(), ProviderErrorKind::RateLimited);
@@ -471,7 +471,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
             Duration::from_millis(100),
         )
-        .refresh_candidates(Some(auth("network-secret", "http://127.0.0.1:1")), None)
+        .refresh_auth_candidates(vec![auth("network-secret", "http://127.0.0.1:1")])
         .unwrap_err(),
     );
     assert_eq!(network.kind(), ProviderErrorKind::Network);
@@ -483,7 +483,7 @@ fn auth_rate_transport_and_malformed_failures_keep_distinct_categories() {
             DevinAuthStore::with_paths(Vec::new(), Vec::new()),
             Duration::from_secs(1),
         )
-        .refresh_candidates(Some(auth("decode-secret", &base)), None)
+        .refresh_auth_candidates(vec![auth("decode-secret", &base)])
         .unwrap_err(),
     );
     assert_eq!(malformed.kind(), ProviderErrorKind::InvalidResponse);
@@ -496,7 +496,7 @@ fn timeout_is_bounded_and_no_credentials_returns_a_login_hint() {
         DevinAuthStore::with_paths(Vec::new(), Vec::new()),
         Duration::from_millis(100),
     )
-    .refresh_candidates(Some(auth("timeout-secret", &base)), None)
+    .refresh_auth_candidates(vec![auth("timeout-secret", &base)])
     .unwrap_err();
     assert_eq!(timeout, DevinError::ConnectionFailed);
 

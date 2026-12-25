@@ -2,8 +2,8 @@ use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use serde_json::Value;
 
-use crate::models::{QuotaFormat, QuotaWindow, StatusMetric, StatusTone};
-use crate::providers::json::number;
+use crate::models::{QuotaWindow, StatusMetric, StatusTone};
+use crate::providers::json::{non_empty, number};
 
 use super::{client::GrokResponse, GrokError};
 
@@ -59,19 +59,14 @@ fn weekly_quota(config: &CreditsConfig) -> Option<QuotaWindow> {
         Some(period_type) => period_type == WEEKLY_PERIOD_TYPE,
         None => period_seconds == WEEK_SECONDS,
     };
-    weekly.then(|| QuotaWindow {
-        id: "weekly".into(),
-        label: "Weekly".into(),
-        used_percent: used_percent.clamp(0.0, 100.0),
-        resets_at: Some(period_end),
-        period_seconds: period_seconds as u64,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
+    weekly.then(|| {
+        QuotaWindow::percent(
+            "weekly",
+            "Weekly",
+            used_percent.clamp(0.0, 100.0),
+            Some(period_end),
+            period_seconds as u64,
+        )
     })
 }
 
@@ -83,9 +78,7 @@ pub fn plan_name(response: &GrokResponse) -> Option<String> {
         .body
         .get("subscription_tier_display")
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
+        .and_then(non_empty)
 }
 
 fn require_success(status: StatusCode) -> Result<(), GrokError> {
@@ -107,9 +100,7 @@ fn decode_credits(body: &Value) -> Result<CreditsConfig, GrokError> {
     let period_type = current
         .and_then(|period| period.get("type"))
         .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned);
+        .and_then(non_empty);
     let period_start = date(current.and_then(|period| period.get("start")))
         .or_else(|| date(config.get("billingPeriodStart")));
     let period_end = date(current.and_then(|period| period.get("end")))

@@ -1,9 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::providers::json::number;
+use crate::providers::json::{capitalize, millis_time, number, trimmed};
 use crate::{
-    models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, UsageHistory, ValueMetric},
+    models::{QuotaFormat, QuotaWindow, UsageHistory, ValueMetric},
     pricing::ModelPricing,
     providers::{cursor::csv::CursorCsvRow, daily_usage::DailyUsageAccumulator},
 };
@@ -202,11 +202,15 @@ pub fn map_live_usage(
                 BILLING_PERIOD_SECONDS,
             ));
         } else if spent > 0.0 {
-            value_metrics.push(dollar_value("onDemand", "On-demand", spent / 100.0));
+            value_metrics.push(ValueMetric::dollars("onDemand", "On-demand", spent / 100.0));
         }
     }
     if let Some(remaining) = credits_remaining(credit_grants, stripe_balance_cents) {
-        value_metrics.push(dollar_value("credits", "Credits", remaining / 100.0));
+        value_metrics.push(ValueMetric::dollars(
+            "credits",
+            "Credits",
+            remaining / 100.0,
+        ));
     }
 
     Ok(CursorMappedUsage {
@@ -276,7 +280,11 @@ pub fn map_unified_usage(
         }
         Err(_) => {
             if let Some(remaining) = credits_remaining(credit_grants, stripe_balance_cents) {
-                value_metrics.push(dollar_value("credits", "Credits", remaining / 100.0));
+                value_metrics.push(ValueMetric::dollars(
+                    "credits",
+                    "Credits",
+                    remaining / 100.0,
+                ));
             }
         }
     }
@@ -501,7 +509,7 @@ fn append_on_demand_bucket(
         .and_then(number)
         .filter(|value| *value > 0.0)
     {
-        value_metrics.push(dollar_value("onDemand", "On-demand", used / 100.0));
+        value_metrics.push(ValueMetric::dollars("onDemand", "On-demand", used / 100.0));
         return true;
     }
     false
@@ -624,36 +632,7 @@ fn percent_quota(
     resets_at: Option<DateTime<Utc>>,
     period_seconds: u64,
 ) -> QuotaWindow {
-    QuotaWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent: used.clamp(0.0, 100.0),
-        resets_at,
-        period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    }
-}
-
-fn dollar_value(id: &str, label: &str, amount: f64) -> ValueMetric {
-    ValueMetric {
-        id: id.into(),
-        label: label.into(),
-        values: vec![MetricValue {
-            number: amount,
-            kind: MetricValueKind::Dollars,
-            label: None,
-            estimated: false,
-            currency: None,
-        }],
-        expiries_at: Vec::new(),
-        resets: Vec::new(),
-    }
+    QuotaWindow::percent(id, label, used.clamp(0.0, 100.0), resets_at, period_seconds)
 }
 
 fn on_demand_spent(spend: &serde_json::Map<String, Value>, limit: f64, remaining: f64) -> f64 {
@@ -701,7 +680,7 @@ fn credits_remaining(credit_grants: Option<&Value>, stripe: f64) -> Option<f64> 
 fn billing_cycle(usage: &Value) -> (Option<DateTime<Utc>>, u64) {
     let start = usage.get("billingCycleStart").and_then(number);
     let end = usage.get("billingCycleEnd").and_then(number);
-    let resets_at = end.and_then(timestamp_millis);
+    let resets_at = end.and_then(millis_time);
     let duration = start
         .zip(end)
         .filter(|(start, end)| end > start)
@@ -710,24 +689,11 @@ fn billing_cycle(usage: &Value) -> (Option<DateTime<Utc>>, u64) {
     (resets_at, duration)
 }
 
-fn timestamp_millis(value: f64) -> Option<DateTime<Utc>> {
-    DateTime::from_timestamp_millis(value as i64)
-}
-
 fn plan_label(plan: Option<&str>) -> Option<String> {
-    let plan = plan?.trim();
-    if plan.is_empty() {
-        return None;
-    }
+    let plan = trimmed(plan?)?;
     Some(
         plan.split_whitespace()
-            .map(|word| {
-                let mut chars = word.chars();
-                chars
-                    .next()
-                    .map(|first| first.to_uppercase().collect::<String>() + chars.as_str())
-                    .unwrap_or_default()
-            })
+            .map(capitalize)
             .collect::<Vec<_>>()
             .join(" "),
     )

@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::auth::{self, ClaudeCredentialScope};
 use crate::provider_environment::{expand_home, home_directory, value as env_text};
+use crate::providers::json::non_empty;
 use crate::{
     hashing::sha256_hex,
     providers::credential_store::generic_password_service_exists,
@@ -186,7 +187,7 @@ fn reconcile_account(
         });
     occupied.insert(id.clone());
     let reconciled = ClaudeAccount {
-        display_name: account_display_name_for_id(label.as_deref(), &id),
+        display_name: account_display_name(label.as_deref(), &id),
         id,
         label,
         identity: account.identity,
@@ -364,7 +365,7 @@ fn parse_installed_cli_version(bytes: &[u8]) -> Option<String> {
     serde_json::from_slice::<VersionFields>(bytes)
         .ok()?
         .last_release_notes_seen
-        .and_then(nonempty)
+        .and_then(non_empty)
 }
 
 fn observe_default(home: &Path, config: Option<&str>) -> DefaultAccount {
@@ -395,7 +396,7 @@ fn inspect_candidate(home: &Path, root: &Path, deadline: Instant) -> Option<Find
         .is_some_and(|bytes| auth::credentials_have_access_token(&bytes));
 
     let mut matched_literal = None;
-    if should_probe_credential_store(file_backed) {
+    if cfg!(target_os = "macos") || !file_backed {
         for literal in keychain_literals(home, root) {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
@@ -420,26 +421,22 @@ fn inspect_candidate(home: &Path, root: &Path, deadline: Instant) -> Option<Find
     })
 }
 
-fn should_probe_credential_store(file_backed: bool) -> bool {
-    cfg!(target_os = "macos") || !file_backed
-}
-
 fn parse_identity(bytes: &[u8]) -> Option<(String, Option<String>)> {
     let state: ClaudeStateFile = serde_json::from_slice(bytes).ok()?;
     let account = state.oauth_account?;
     let account_uuid = account
         .account_uuid
-        .and_then(nonempty)?
+        .and_then(non_empty)?
         .to_ascii_lowercase();
     let organization_uuid = account
         .organization_uuid
-        .and_then(nonempty)
+        .and_then(non_empty)
         .map(|value| value.to_ascii_lowercase());
     let identity = organization_uuid
         .map(|organization| format!("{account_uuid}|{organization}"))
         .unwrap_or(account_uuid);
-    let email = account.email_address.and_then(nonempty);
-    let organization = account.organization_name.and_then(nonempty);
+    let email = account.email_address.and_then(non_empty);
+    let organization = account.organization_name.and_then(non_empty);
     let label = match (email, organization) {
         (Some(email), Some(organization)) => Some(format!("{email} ({organization})")),
         (Some(email), None) => Some(email),
@@ -450,6 +447,9 @@ fn parse_identity(bytes: &[u8]) -> Option<(String, Option<String>)> {
 }
 
 fn account_display_name(label: Option<&str>, id: &str) -> String {
+    if id == "claude" {
+        return "Claude".to_owned();
+    }
     let Some(label) = label.map(str::trim).filter(|value| !value.is_empty()) else {
         return id.to_owned();
     };
@@ -462,14 +462,6 @@ fn account_display_name(label: Option<&str>, id: &str) -> String {
         .map(str::trim)
         .filter(|organization| !organization.is_empty());
     format!("Claude — {}", organization.unwrap_or(label))
-}
-
-fn account_display_name_for_id(label: Option<&str>, id: &str) -> String {
-    if id == "claude" {
-        "Claude".to_owned()
-    } else {
-        account_display_name(label, id)
-    }
 }
 
 fn identity_stamp(identity: &str) -> String {
@@ -557,11 +549,6 @@ fn canonical(path: &Path) -> PathBuf {
     fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
-fn nonempty(value: String) -> Option<String> {
-    let value = value.trim();
-    (!value.is_empty()).then(|| value.to_owned())
-}
-
 #[cfg(test)]
 mod tests {
     use std::{collections::HashSet, fs, time::Duration};
@@ -570,8 +557,7 @@ mod tests {
 
     use super::{
         account_display_name, allocate_account_id, canonical, discover_in, identity_stamp,
-        keychain_literals, reconcile_accounts, should_probe_credential_store,
-        DiscoveredClaudeAccount, DiscoveredClaudeAccounts,
+        keychain_literals, reconcile_accounts, DiscoveredClaudeAccount, DiscoveredClaudeAccounts,
     };
     use crate::{providers::claude::auth::ClaudeCredentialScope, storage::Storage};
 
@@ -932,14 +918,5 @@ mod tests {
 
         assert!(literals.contains(&root.to_string_lossy().into_owned()));
         assert!(literals.contains(&"~/.claude-work".to_owned()));
-    }
-
-    #[test]
-    fn file_credentials_skip_non_macos_credential_store_discovery() {
-        assert_eq!(
-            should_probe_credential_store(true),
-            cfg!(target_os = "macos")
-        );
-        assert!(should_probe_credential_store(false));
     }
 }

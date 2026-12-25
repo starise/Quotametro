@@ -2,7 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use serde_json::Value;
 
 use crate::models::{MetricValue, MetricValueKind, QuotaFormat, QuotaWindow, ValueMetric};
-use crate::providers::json::number;
+use crate::providers::json::{bool_value, capitalize, number, trimmed};
 
 use super::CopilotError;
 
@@ -85,7 +85,7 @@ pub(super) fn map_usage(body: &Value) -> Result<CopilotMappedUsage, CopilotError
     }
 
     if quotas.is_empty() && value_metrics.is_empty() {
-        if bool_value(body.get("token_based_billing")) == Some(true) {
+        if body.get("token_based_billing").and_then(bool_value) == Some(true) {
             return Ok(CopilotMappedUsage {
                 plan,
                 quotas,
@@ -155,33 +155,11 @@ pub(super) fn map_org_usage(body: &Value) -> Option<Vec<ValueMetric>> {
             .max(0.0);
     }
     matched.then(|| {
+        let credits = MetricValue::new(credits, MetricValueKind::Count, Some("credits"));
+        let spend = MetricValue::new(spend, MetricValueKind::Dollars, None);
         vec![
-            ValueMetric {
-                id: "orgCredits".into(),
-                label: "Org Credits".into(),
-                values: vec![MetricValue {
-                    number: credits,
-                    kind: MetricValueKind::Count,
-                    label: Some("credits".into()),
-                    estimated: false,
-                    currency: None,
-                }],
-                expiries_at: Vec::new(),
-                resets: Vec::new(),
-            },
-            ValueMetric {
-                id: "orgSpend".into(),
-                label: "Org Spend".into(),
-                values: vec![MetricValue {
-                    number: spend,
-                    kind: MetricValueKind::Dollars,
-                    label: None,
-                    estimated: false,
-                    currency: None,
-                }],
-                expiries_at: Vec::new(),
-                resets: Vec::new(),
-            },
+            ValueMetric::new("orgCredits", "Org Credits", vec![credits]),
+            ValueMetric::new("orgSpend", "Org Spend", vec![spend]),
         ]
     })
 }
@@ -199,7 +177,7 @@ fn snapshot_quota(
         .get("remaining")
         .and_then(number)
         .or_else(|| snapshot.get("quota_remaining").and_then(number));
-    if bool_value(snapshot.get("unlimited")) == Some(true)
+    if snapshot.get("unlimited").and_then(bool_value) == Some(true)
         || entitlement == Some(-1.0)
         || remaining == Some(-1.0)
         || entitlement == Some(0.0)
@@ -233,18 +211,11 @@ fn snapshot_quota(
     };
 
     Some(QuotaWindow {
-        id: id.into(),
-        label: label.into(),
-        used_percent,
-        resets_at,
-        period_seconds: MONTHLY_PERIOD_SECONDS,
         format,
         used_value,
         limit_value,
         unit,
-        estimated: false,
-        source_note: None,
-        currency: None,
+        ..QuotaWindow::percent(id, label, used_percent, resets_at, MONTHLY_PERIOD_SECONDS)
     })
 }
 
@@ -265,24 +236,13 @@ fn seat_credits_metric(snapshots: Option<&serde_json::Map<String, Value>>) -> Op
             .get("credits_used")
             .and_then(number)
     })?;
-    Some(ValueMetric {
-        id: "seatCredits".into(),
-        label: "Seat Credits".into(),
-        values: vec![MetricValue {
-            number: credits.max(0.0),
-            kind: MetricValueKind::Count,
-            label: Some("credits".into()),
-            estimated: false,
-            currency: None,
-        }],
-        expiries_at: Vec::new(),
-        resets: Vec::new(),
-    })
+    let value = MetricValue::new(credits.max(0.0), MetricValueKind::Count, Some("credits"));
+    Some(ValueMetric::new("seatCredits", "Seat Credits", vec![value]))
 }
 
 fn overage_metric(value: &Value) -> Option<ValueMetric> {
     let snapshot = value.as_object()?;
-    if bool_value(snapshot.get("overage_permitted")) != Some(true) {
+    if snapshot.get("overage_permitted").and_then(bool_value) != Some(true) {
         return None;
     }
     let count = snapshot
@@ -290,19 +250,8 @@ fn overage_metric(value: &Value) -> Option<ValueMetric> {
         .and_then(number)
         .unwrap_or(0.0)
         .max(0.0);
-    Some(ValueMetric {
-        id: "extra".into(),
-        label: "Extra Usage".into(),
-        values: vec![MetricValue {
-            number: count,
-            kind: MetricValueKind::Count,
-            label: Some("credits".into()),
-            estimated: false,
-            currency: None,
-        }],
-        expiries_at: Vec::new(),
-        resets: Vec::new(),
-    })
+    let value = MetricValue::new(count, MetricValueKind::Count, Some("credits"));
+    Some(ValueMetric::new("extra", "Extra Usage", vec![value]))
 }
 
 fn legacy_quota(
@@ -346,42 +295,17 @@ fn reset_date(value: &Value) -> Option<DateTime<Utc>> {
 }
 
 fn plan_label(value: &Value) -> Option<String> {
-    let value = value.as_str()?.trim();
-    if value.is_empty() {
-        return None;
-    }
+    let value = trimmed(value.as_str()?)?;
     Some(
         value
             .split(|character: char| {
                 character == '_' || character == '-' || character.is_whitespace()
             })
             .filter(|word| !word.is_empty())
-            .map(|word| {
-                let lower = word.to_ascii_lowercase();
-                let mut characters = lower.chars();
-                characters
-                    .next()
-                    .map(|first| first.to_uppercase().collect::<String>() + characters.as_str())
-                    .unwrap_or_default()
-            })
+            .map(|word| capitalize(&word.to_ascii_lowercase()))
             .collect::<Vec<_>>()
             .join(" "),
     )
-}
-
-fn bool_value(value: Option<&Value>) -> Option<bool> {
-    let value = value?;
-    if let Some(value) = value.as_bool() {
-        return Some(value);
-    }
-    if let Some(value) = value.as_f64() {
-        return Some(value != 0.0);
-    }
-    match value.as_str()?.trim().to_ascii_lowercase().as_str() {
-        "true" | "1" => Some(true),
-        "false" | "0" => Some(false),
-        _ => None,
-    }
 }
 
 #[cfg(test)]

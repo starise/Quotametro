@@ -1,8 +1,7 @@
-use chrono::{DateTime, Utc};
 use serde_json::Value;
 
-use crate::models::{QuotaFormat, QuotaWindow};
-use crate::providers::json::number;
+use crate::models::QuotaWindow;
+use crate::providers::json::{millis_time, number};
 
 use super::MiniMaxError;
 
@@ -18,39 +17,25 @@ pub struct MiniMaxMappedUsage {
 /// Application code MiniMax returns with HTTP 200 for a rejected API key.
 const INVALID_KEY_CODE: i64 = 1004;
 
-fn api_error_code(body: &Value) -> Option<i64> {
-    body.get("base_resp")?
-        .get("status_code")
-        .and_then(number)
-        .map(|code| code as i64)
-}
-
-/// Returns the API-level error message when `base_resp.status_code` is non-zero.
-pub fn api_error_message(body: &Value) -> Option<String> {
-    let code = body.get("base_resp")?.get("status_code").and_then(number)?;
-    if code == 0.0 {
-        None
-    } else {
-        Some(
-            body.get("base_resp")
-                .and_then(|base| base.get("status_msg"))
-                .and_then(Value::as_str)
-                .unwrap_or("MiniMax error")
-                .to_owned(),
-        )
-    }
-}
-
 pub fn map_usage(body: &Value) -> Result<MiniMaxMappedUsage, MiniMaxError> {
-    if api_error_code(body) == Some(INVALID_KEY_CODE) {
+    // MiniMax reports failures in `base_resp`, with a non-zero `status_code`.
+    let base = body.get("base_resp");
+    let code = base
+        .and_then(|base| base.get("status_code"))
+        .and_then(number);
+    if code.map(|code| code as i64) == Some(INVALID_KEY_CODE) {
         return Err(MiniMaxError::InvalidKey);
     }
-    if let Some(message) = api_error_message(body) {
-        let normalized = message.to_ascii_lowercase();
-        if normalized.contains("no token plan") {
-            return Err(MiniMaxError::NoTokenPlan);
-        }
-        return Err(MiniMaxError::InvalidResponse);
+    if code.is_some_and(|code| code != 0.0) {
+        let no_token_plan = base
+            .and_then(|base| base.get("status_msg"))
+            .and_then(Value::as_str)
+            .is_some_and(|message| message.to_ascii_lowercase().contains("no token plan"));
+        return Err(if no_token_plan {
+            MiniMaxError::NoTokenPlan
+        } else {
+            MiniMaxError::InvalidResponse
+        });
     }
 
     let models = body
@@ -114,9 +99,10 @@ fn quota_from_model(model: &Value, window: Window) -> Result<Option<QuotaWindow>
             .is_some_and(|value| value >= 100.0);
     if unquoted {
         return Ok(match window {
-            Window::Weekly => Some(unlimited_quota(
+            Window::Weekly => Some(QuotaWindow::percent(
                 id,
-                label,
+                format!("{label} (Unlimited)"),
+                0.0,
                 model.get(end_key).and_then(number).and_then(millis_time),
                 default_period,
             )),
@@ -149,49 +135,13 @@ fn quota_from_model(model: &Value, window: Window) -> Result<Option<QuotaWindow>
     };
     let resets_at = end.and_then(millis_time);
 
-    Ok(Some(QuotaWindow {
-        id: id.into(),
-        label: label.into(),
+    Ok(Some(QuotaWindow::percent(
+        id,
+        label,
         used_percent,
         resets_at,
         period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    }))
-}
-
-fn unlimited_quota(
-    id: &str,
-    label: &str,
-    resets_at: Option<DateTime<Utc>>,
-    period_seconds: u64,
-) -> QuotaWindow {
-    QuotaWindow {
-        id: id.into(),
-        label: format!("{label} (Unlimited)"),
-        used_percent: 0.0,
-        resets_at,
-        period_seconds,
-        format: QuotaFormat::Percent,
-        used_value: None,
-        limit_value: None,
-        unit: None,
-        estimated: false,
-        source_note: None,
-        currency: None,
-    }
-}
-
-fn millis_time(milliseconds: f64) -> Option<DateTime<Utc>> {
-    if milliseconds < i64::MIN as f64 || milliseconds > i64::MAX as f64 {
-        return None;
-    }
-    DateTime::from_timestamp_millis(milliseconds.trunc() as i64)
+    )))
 }
 
 #[cfg(test)]
@@ -199,7 +149,7 @@ mod tests {
     use chrono::{TimeZone, Utc};
     use serde_json::{json, Value};
 
-    use super::{api_error_message, map_usage};
+    use super::map_usage;
     use crate::providers::minimax::MiniMaxError;
 
     fn captured() -> Value {
@@ -392,18 +342,6 @@ mod tests {
 
     #[test]
     fn api_error_messages_classify_no_plan_and_generic_failures() {
-        assert_eq!(
-            api_error_message(&json!({"base_resp":{"status_code":0}})),
-            None
-        );
-        assert_eq!(
-            api_error_message(
-                &json!({"base_resp":{"status_code":1001,"status_msg":"no token plan"}})
-            )
-            .as_deref(),
-            Some("no token plan")
-        );
-
         assert!(matches!(
             map_usage(
                 &json!({"base_resp":{"status_code":1001,"status_msg":"user has no token plan"}})
