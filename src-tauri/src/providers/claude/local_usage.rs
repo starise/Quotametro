@@ -7,7 +7,6 @@ use std::{
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use walkdir::WalkDir;
 
 use crate::provider_environment::{expand_home, home_directory, value as env_text};
 use crate::providers::json::number;
@@ -20,7 +19,7 @@ use crate::{
 use super::ClaudeError;
 use crate::providers::{
     daily_usage::DailyUsageAccumulator,
-    log_usage::{load_or_parse_log, parse_log_timestamp, LogWindow},
+    log_usage::{jsonl_files, parse_log_timestamp, scan_logs, LogWindow},
     pi_usage,
 };
 
@@ -65,37 +64,20 @@ pub fn scan_local_usage(
         .date_naive()
         .checked_sub_days(crate::policy::USAGE_HISTORY_LOOKBACK)
         .unwrap_or(NaiveDate::MIN);
-    let mut events = Vec::new();
-    let paths = discover_files(configured_roots, include_standard_roots);
-    let mut seen_paths = HashSet::with_capacity(paths.len());
-    for path in paths {
-        seen_paths.insert(path.clone());
-        let Some(parsed) = load_or_parse_log(
-            storage,
-            provider_id,
-            &path,
-            LOG_CACHE_SCHEMA_VERSION,
-            Some(LogWindow {
-                since: since_date,
-                timestamp: |event: &ClaudeTokenEvent| event.timestamp,
-            }),
-            parse_jsonl,
-        )
-        .map_err(|_| ClaudeError::LocalUsage)?
-        else {
-            continue;
-        };
-        events.extend(
-            parsed
-                .into_iter()
-                .filter(|event| event.timestamp.with_timezone(&Local).date_naive() >= since_date),
-        );
-    }
-    storage
-        .prune_log_events(provider_id, &seen_paths)
-        .map_err(|_| ClaudeError::LocalUsage)?;
+    let events = scan_logs(
+        storage,
+        provider_id,
+        discover_files(configured_roots, include_standard_roots),
+        LOG_CACHE_SCHEMA_VERSION,
+        Some(&LogWindow {
+            since: since_date,
+            timestamp: |event: &ClaudeTokenEvent| event.timestamp,
+        }),
+        parse_jsonl,
+    )
+    .map_err(|_| ClaudeError::LocalUsage)?;
     let mut accumulator = DailyUsageAccumulator::default();
-    aggregate_into(deduplicate(events), now, pricing, &mut accumulator);
+    aggregate_into(deduplicate(events), pricing, &mut accumulator);
     let includes_pi = if include_pi {
         match pi_usage::scan_into(storage, now, pricing, provider_id, &mut accumulator) {
             Ok(includes_pi) => includes_pi,
@@ -136,20 +118,7 @@ fn discover_files(configured_roots: &[PathBuf], include_standard_roots: bool) ->
 fn discover_files_in_roots(roots: &[PathBuf]) -> Vec<PathBuf> {
     let mut paths = roots
         .iter()
-        .flat_map(|root| {
-            let projects = root.join("projects");
-            let projects = fs::canonicalize(&projects).unwrap_or(projects);
-            WalkDir::new(projects)
-                .follow_links(false)
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|entry| {
-                    entry.file_type().is_file()
-                        && entry.path().extension().and_then(|value| value.to_str())
-                            == Some("jsonl")
-                })
-                .map(|entry| entry.into_path())
-        })
+        .flat_map(|root| jsonl_files(&root.join("projects")))
         .collect::<Vec<_>>();
     paths.sort();
     paths.dedup();
@@ -421,26 +390,17 @@ fn aggregate(
     pricing: &ModelPricing,
 ) -> UsageHistory {
     let mut accumulator = DailyUsageAccumulator::default();
-    aggregate_into(events, now, pricing, &mut accumulator);
+    aggregate_into(events, pricing, &mut accumulator);
     accumulator.build(now, "From your Claude usage history (estimated)")
 }
 
 fn aggregate_into(
     events: Vec<ClaudeTokenEvent>,
-    now: DateTime<Utc>,
     pricing: &ModelPricing,
     accumulator: &mut DailyUsageAccumulator,
 ) {
-    let since = now
-        .with_timezone(&Local)
-        .date_naive()
-        .checked_sub_days(crate::policy::USAGE_HISTORY_LOOKBACK)
-        .unwrap_or(NaiveDate::MIN);
     for event in events {
         let date = event.timestamp.with_timezone(&Local).date_naive();
-        if date < since {
-            continue;
-        }
         let tokens = TokenBreakdown {
             input: event.input,
             cache_write_5m: event.cache_write_5m,
@@ -454,7 +414,7 @@ fn aggregate_into(
             .as_deref()
             .map(str::trim)
             .filter(|name| !name.is_empty());
-        let name = model_name.unwrap_or("Unattributed");
+        let name = model_name.unwrap_or_default();
         if let Some(cost) = event.cost_usd {
             accumulator.add_exact(date, tokens.total_tokens(), cost, name);
         } else if let Some(cost) =
@@ -462,11 +422,7 @@ fn aggregate_into(
         {
             accumulator.add(date, tokens.total_tokens(), cost, name);
         } else if tokens.total_tokens() > 0 {
-            accumulator.add_unpriced(
-                date,
-                tokens.total_tokens(),
-                model_name.unwrap_or("Unattributed"),
-            );
+            accumulator.add_unpriced(date, tokens.total_tokens(), name);
         }
     }
 }
@@ -523,14 +479,21 @@ fn has_unsupported_null_field(object: &Value, message: &Value) -> bool {
 mod tests {
     use std::{fs, io, path::Path};
 
-    use chrono::{TimeZone, Utc};
+    use chrono::{Local, TimeZone, Utc};
     use tempfile::tempdir;
 
     use super::{
         aggregate, claude_roots, deduplicate, discover_files, discover_files_in_roots,
-        is_semver_prefix, parse_jsonl, parse_line, ClaudeTokenEvent,
+        is_semver_prefix, parse_jsonl, parse_line, scan_local_usage, ClaudeTokenEvent,
     };
-    use crate::pricing::{test_bundled_pricing, TokenBreakdown};
+    use crate::{
+        pricing::{test_bundled_pricing, TokenBreakdown},
+        providers::{
+            daily_usage::DailyUsageAccumulator,
+            log_usage::test_support::{exact_pricing, lookback_edges},
+        },
+        storage::Storage,
+    };
 
     #[test]
     fn provider_fixture_parses_and_deduplicates_claude_usage_lines() {
@@ -810,5 +773,76 @@ mod tests {
         let event = parse_jsonl(content).pop().unwrap();
         assert!(event.is_fast);
         assert!(event.has_speed);
+    }
+
+    #[test]
+    fn scanned_history_keeps_exact_totals_up_to_the_lookback_boundary() {
+        let directory = tempdir().unwrap();
+        let root = directory.path().join("claude");
+        let project = root.join("projects/project");
+        fs::create_dir_all(&project).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 7, 11, 10, 0, 0).unwrap();
+        let (first, outside) = lookback_edges(now);
+        let line = |timestamp: chrono::DateTime<Utc>, model: Option<&str>, input: u64| {
+            let mut entry = serde_json::json!({
+                "timestamp": timestamp.to_rfc3339(),
+                "message": {"usage": {"input_tokens": input, "output_tokens": 0}}
+            });
+            if let Some(model) = model {
+                entry["message"]["model"] = model.into();
+            }
+            entry
+        };
+        let mut logged_cost = line(now, Some(" logged-model "), 4);
+        logged_cost["costUSD"] = 2.5.into();
+        fs::write(
+            project.join("fixture.jsonl"),
+            include_str!("fixtures/usage.jsonl"),
+        )
+        .unwrap();
+        fs::write(
+            project.join("edges.jsonl"),
+            [
+                line(first, Some("priced-model"), 10),
+                line(outside, Some("priced-model"), 1_000),
+                line(now, None, 7),
+                line(now, Some("unknown-model"), 3),
+                logged_cost,
+            ]
+            .map(|entry| entry.to_string())
+            .join("\n"),
+        )
+        .unwrap();
+        fs::write(
+            project.join("old.jsonl"),
+            line(outside, Some("priced-model"), 500).to_string(),
+        )
+        .unwrap();
+        let storage = Storage::open(&directory.path().join("cache.db")).unwrap();
+        let pricing = exact_pricing(&["claude-sonnet-4-6", "priced-model"]);
+        let date = |timestamp: chrono::DateTime<Utc>| timestamp.with_timezone(&Local).date_naive();
+
+        let mut expected = DailyUsageAccumulator::default();
+        expected.add(date(now), 170, 145.0, "claude-sonnet-4-6");
+        expected.add(date(first), 10, 10.0, "priced-model");
+        expected.add_unpriced(date(now), 7, "Unattributed");
+        expected.add_unpriced(date(now), 3, "unknown-model");
+        expected.add_exact(date(now), 4, 2.5, "logged-model");
+        let expected = expected.build(now, "From your Claude usage history (estimated)");
+
+        // The second pass reads every file from the cache.
+        for _ in 0..2 {
+            let history = scan_local_usage(
+                &storage,
+                now,
+                &pricing,
+                "claude",
+                std::slice::from_ref(&root),
+                false,
+                false,
+            )
+            .unwrap();
+            assert_eq!(history, expected);
+        }
     }
 }

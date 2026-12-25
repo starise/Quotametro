@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     fs,
-    path::{Path, PathBuf},
+    path::PathBuf,
 };
 
 use chrono::{DateTime, Local, Utc};
@@ -49,7 +49,38 @@ impl GrokLogUsageScanner {
         now: DateTime<Utc>,
         pricing: &ModelPricing,
     ) -> Result<UsageHistory, GrokError> {
-        scan_path(storage, &self.path, now, pricing)
+        let path = self.path.as_path();
+        match fs::metadata(path) {
+            Ok(metadata) if metadata.is_file() => {}
+            Ok(_) => {
+                crate::app_warn!("plugin:grok", "local usage log path is not a file");
+                return Err(GrokError::LocalUsage);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                storage.prune_log_events("grok", &HashSet::new())?;
+                return Ok(UsageHistory::default());
+            }
+            Err(_) => {
+                crate::app_warn!("plugin:grok", "local usage log metadata could not be read");
+                return Err(GrokError::LocalUsage);
+            }
+        }
+
+        let events = load_or_parse_log(
+            storage,
+            "grok",
+            path,
+            LOG_CACHE_SCHEMA_VERSION,
+            None,
+            parse_jsonl,
+        )
+        .map_err(|error| match error {
+            LogCacheError::Storage(_) => GrokError::Storage,
+            LogCacheError::Encode(_) => GrokError::LocalUsage,
+        })?
+        .ok_or(GrokError::LocalUsage)?;
+        storage.prune_log_events("grok", &HashSet::from([path.to_path_buf()]))?;
+        Ok(aggregate(events, now, pricing))
     }
 }
 
@@ -61,45 +92,6 @@ struct TokenEvent {
     cached_prompt: u64,
     completion: u64,
     reasoning: u64,
-}
-
-fn scan_path(
-    storage: &Storage,
-    path: &Path,
-    now: DateTime<Utc>,
-    pricing: &ModelPricing,
-) -> Result<UsageHistory, GrokError> {
-    match fs::metadata(path) {
-        Ok(metadata) if metadata.is_file() => {}
-        Ok(_) => {
-            crate::app_warn!("plugin:grok", "local usage log path is not a file");
-            return Err(GrokError::LocalUsage);
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            storage.prune_log_events("grok", &HashSet::new())?;
-            return Ok(UsageHistory::default());
-        }
-        Err(_) => {
-            crate::app_warn!("plugin:grok", "local usage log metadata could not be read");
-            return Err(GrokError::LocalUsage);
-        }
-    }
-
-    let events = load_or_parse_log(
-        storage,
-        "grok",
-        path,
-        LOG_CACHE_SCHEMA_VERSION,
-        None,
-        parse_jsonl,
-    )
-    .map_err(|error| match error {
-        LogCacheError::Storage(_) => GrokError::Storage,
-        LogCacheError::Encode(_) => GrokError::LocalUsage,
-    })?
-    .ok_or(GrokError::LocalUsage)?;
-    storage.prune_log_events("grok", &HashSet::from([path.to_path_buf()]))?;
-    Ok(aggregate(events, now, pricing))
 }
 
 fn parse_jsonl(content: &str) -> Vec<TokenEvent> {
@@ -184,17 +176,10 @@ fn model_id(message: &str, context: &Map<String, Value>) -> Option<String> {
 }
 
 fn aggregate(events: Vec<TokenEvent>, now: DateTime<Utc>, pricing: &ModelPricing) -> UsageHistory {
-    let today = now.with_timezone(&Local).date_naive();
-    let since = today
-        .checked_sub_days(crate::policy::USAGE_HISTORY_LOOKBACK)
-        .unwrap_or(today);
     let mut accumulator = DailyUsageAccumulator::default();
 
     for event in events {
         let date = event.timestamp.with_timezone(&Local).date_naive();
-        if date < since {
-            continue;
-        }
         let model = event.model.as_deref().unwrap_or_default();
         let tokens = TokenBreakdown {
             input: event.prompt.saturating_sub(event.cached_prompt),
@@ -234,11 +219,19 @@ fn integer_i64(value: &Value) -> Option<i64> {
 mod tests {
     use std::fs;
 
-    use chrono::{TimeZone, Utc};
+    use chrono::{Local, TimeZone, Utc};
     use tempfile::tempdir;
 
     use super::{aggregate, parse_jsonl, GrokLogUsageScanner};
-    use crate::{pricing::test_bundled_pricing, providers::grok::GrokError, storage::Storage};
+    use crate::{
+        pricing::test_bundled_pricing,
+        providers::{
+            daily_usage::DailyUsageAccumulator,
+            grok::GrokError,
+            log_usage::test_support::{exact_pricing, lookback_edges},
+        },
+        storage::Storage,
+    };
 
     fn now() -> chrono::DateTime<Utc> {
         Utc.with_ymd_and_hms(2026, 6, 18, 12, 0, 0).unwrap()
@@ -317,5 +310,56 @@ mod tests {
             .scan(&storage, now(), &test_bundled_pricing())
             .unwrap_err();
         assert!(matches!(error, GrokError::LocalUsage));
+    }
+
+    #[test]
+    fn scanned_history_keeps_exact_totals_up_to_the_lookback_boundary() {
+        let directory = tempdir().unwrap();
+        let log = directory.path().join("unified.jsonl");
+        let now = Utc.with_ymd_and_hms(2026, 6, 18, 10, 0, 0).unwrap();
+        let (first, outside) = lookback_edges(now);
+        let line = |timestamp: chrono::DateTime<Utc>, pid: i64, prompt: u64| {
+            serde_json::json!({
+                "ts": timestamp.to_rfc3339(), "pid": pid,
+                "msg": "shell.turn.inference_done", "ctx": {"prompt_tokens": prompt}
+            })
+            .to_string()
+        };
+        fs::write(
+            &log,
+            [
+                include_str!("fixtures/usage.jsonl").trim_end().to_owned(),
+                r#"{"pid":1,"msg":"model changed","ctx":{"model":"priced-model"}}"#.to_owned(),
+                line(first, 1, 10),
+                line(outside, 1, 1_000),
+                line(now, 9, 7),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        let storage = Storage::open(&directory.path().join("cache.db")).unwrap();
+        let pricing = exact_pricing(&["grok-build", "grok-composer-2.5-fast", "priced-model"]);
+        let date = |timestamp: chrono::DateTime<Utc>| timestamp.with_timezone(&Local).date_naive();
+        let yesterday = now - chrono::Duration::days(1);
+
+        let mut expected = DailyUsageAccumulator::default();
+        expected.add(date(now), 2_000_000, 3_000_000.0, "grok-build");
+        expected.add(
+            date(yesterday),
+            2_000_000,
+            3_000_000.0,
+            "grok-composer-2.5-fast",
+        );
+        expected.add(date(first), 10, 10.0, "priced-model");
+        expected.add_unpriced(date(now), 7, "Unattributed");
+        let expected = expected.build(now, "From your Grok logs (estimated)");
+
+        // The second pass reads the log from the cache.
+        for _ in 0..2 {
+            let history = GrokLogUsageScanner::for_path(log.clone())
+                .scan(&storage, now, &pricing)
+                .unwrap();
+            assert_eq!(history, expected);
+        }
     }
 }

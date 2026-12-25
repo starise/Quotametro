@@ -1,11 +1,12 @@
 use std::{
     fs::{self, Metadata},
-    path::Path,
+    path::{Path, PathBuf},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use walkdir::WalkDir;
 
 use crate::{
     models::UsageHistory,
@@ -54,6 +55,53 @@ pub struct LogWindow<T> {
     pub timestamp: fn(&T) -> DateTime<Utc>,
 }
 
+/// Every `.jsonl` file under `root`, sorted. The root may be a link; links below it are not followed.
+pub fn jsonl_files(root: &Path) -> Vec<PathBuf> {
+    let root = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let mut paths = WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(Result::ok)
+        .filter(|entry| {
+            entry.file_type().is_file()
+                && entry.path().extension().and_then(|value| value.to_str()) == Some("jsonl")
+        })
+        .map(walkdir::DirEntry::into_path)
+        .collect::<Vec<_>>();
+    paths.sort();
+    paths
+}
+
+/// Loads the events of every file that fall inside the window, then drops the cache rows of files
+/// no longer in `paths`.
+pub fn scan_logs<T>(
+    storage: &Storage,
+    provider_id: &str,
+    paths: Vec<PathBuf>,
+    schema_version: u8,
+    window: Option<&LogWindow<T>>,
+    parse: fn(&str) -> Vec<T>,
+) -> Result<Vec<T>, LogCacheError>
+where
+    T: Serialize + DeserializeOwned,
+{
+    let mut events = Vec::new();
+    for path in &paths {
+        let Some(parsed) =
+            load_or_parse_log(storage, provider_id, path, schema_version, window, parse)?
+        else {
+            continue;
+        };
+        events.extend(parsed.into_iter().filter(|event| {
+            window.is_none_or(|window| {
+                (window.timestamp)(event).with_timezone(&Local).date_naive() >= window.since
+            })
+        }));
+    }
+    storage.prune_log_events(provider_id, &paths.into_iter().collect())?;
+    Ok(events)
+}
+
 /// Loads one parsed log file from the persistent cache or refreshes it from disk. An unreadable file
 /// is deliberately not an error for the whole provider and never becomes a cached empty result; its
 /// stale cache row is removed so a later refresh retries the source file.
@@ -62,7 +110,7 @@ pub fn load_or_parse_log<T>(
     provider_id: &str,
     path: &Path,
     schema_version: u8,
-    window: Option<LogWindow<T>>,
+    window: Option<&LogWindow<T>>,
     parse: impl FnOnce(&str) -> Vec<T>,
 ) -> Result<Option<Vec<T>>, LogCacheError>
 where
@@ -85,13 +133,13 @@ where
         storage.remove_log_events(provider_id, path)?;
         return Ok(None);
     };
-    let cutoff = window.as_ref().and_then(|window| {
+    let cutoff = window.and_then(|window| {
         let midnight = window.since.and_hms_opt(0, 0, 0)?;
         let since = Local.from_local_datetime(&midnight).earliest()?;
         Some((schema_version, since.timestamp()))
     });
     let save_events = |events: &[T], json: &str| {
-        let event_index = window.as_ref().map(|window| {
+        let event_index = window.map(|window| {
             let latest = events
                 .iter()
                 .map(|event| (window.timestamp)(event).timestamp())
@@ -183,18 +231,14 @@ pub fn scan_or_cached_usage<E>(
 }
 
 fn system_time_nanos(value: SystemTime) -> i64 {
-    match value.duration_since(UNIX_EPOCH) {
-        Ok(duration) => (duration.as_secs() as i64)
-            .saturating_mul(1_000_000_000)
-            .saturating_add(i64::from(duration.subsec_nanos())),
-        Err(error) => {
-            let duration = error.duration();
-            (duration.as_secs() as i64)
-                .saturating_mul(1_000_000_000)
-                .saturating_add(i64::from(duration.subsec_nanos()))
-                .saturating_neg()
-        }
-    }
+    let (duration, sign) = match value.duration_since(UNIX_EPOCH) {
+        Ok(duration) => (duration, 1),
+        Err(error) => (error.duration(), -1),
+    };
+    (duration.as_secs() as i64)
+        .saturating_mul(1_000_000_000)
+        .saturating_add(i64::from(duration.subsec_nanos()))
+        * sign
 }
 
 /// Parses the timestamp variants emitted by provider CLIs on different operating systems and sync
@@ -249,6 +293,46 @@ fn has_timezone(value: &str) -> bool {
 }
 
 #[cfg(test)]
+pub(crate) mod test_support {
+    use std::collections::HashMap;
+
+    use chrono::{DateTime, Local, TimeZone, Utc};
+
+    use crate::pricing::{ModelPricing, ModelRates, PricingCatalog, PricingSupplement};
+
+    /// The first instant of the oldest day in the lookback window, and one second before it.
+    pub(crate) fn lookback_edges(now: DateTime<Utc>) -> (DateTime<Utc>, DateTime<Utc>) {
+        let midnight = now
+            .with_timezone(&Local)
+            .date_naive()
+            .checked_sub_days(crate::policy::USAGE_HISTORY_LOOKBACK)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let first = Local.from_local_datetime(&midnight).earliest().unwrap();
+        (
+            first.to_utc(),
+            first.to_utc() - chrono::Duration::seconds(1),
+        )
+    }
+
+    /// One dollar per input token and two per output token, so expected costs are exact.
+    pub(crate) fn exact_pricing(models: &[&str]) -> ModelPricing {
+        ModelPricing::new(
+            PricingSupplement::default(),
+            PricingCatalog {
+                entries: models
+                    .iter()
+                    .map(|model| ((*model).into(), ModelRates::new(1_000_000.0, 2_000_000.0)))
+                    .collect::<HashMap<_, _>>(),
+                retrieved_at: None,
+            },
+            PricingCatalog::default(),
+        )
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::{cell::Cell, fs};
 
@@ -256,7 +340,8 @@ mod tests {
     use tempfile::tempdir;
 
     use super::{
-        load_or_parse_log, parse_log_timestamp, scan_or_cached_usage, LogFileFingerprint, LogWindow,
+        jsonl_files, load_or_parse_log, parse_log_timestamp, scan_logs, scan_or_cached_usage,
+        LogFileFingerprint, LogWindow,
     };
     use crate::{
         models::{DailyUsage, ProviderSnapshot, UsageHistory},
@@ -348,17 +433,54 @@ mod tests {
         let parse = |content: &str| vec![parse_log_timestamp(content).unwrap()];
         // An existing cache entry without an index is indexed on its first dated lookup.
         load_or_parse_log(&storage, "test", &path, 1, None, parse).unwrap();
-        load_or_parse_log(&storage, "test", &path, 1, Some(window(5)), parse).unwrap();
+        load_or_parse_log(&storage, "test", &path, 1, Some(&window(5)), parse).unwrap();
 
-        let aged = load_or_parse_log(&storage, "test", &path, 1, Some(window(5)), |_| {
+        let aged = load_or_parse_log(&storage, "test", &path, 1, Some(&window(5)), |_| {
             panic!("an unchanged file must not be reparsed")
         })
         .unwrap();
         assert_eq!(aged, Some(Vec::new()));
-        let changed_parser = load_or_parse_log(&storage, "test", &path, 2, Some(window(5)), parse)
+        let changed_parser = load_or_parse_log(&storage, "test", &path, 2, Some(&window(5)), parse)
             .unwrap()
             .unwrap();
         assert_eq!(changed_parser, parse("2026-10-01T12:00:00Z"));
+    }
+
+    #[test]
+    fn scan_skips_unreadable_files_and_prunes_files_that_are_gone() {
+        let directory = tempdir().unwrap();
+        let storage = Storage::open(&directory.path().join("quotametro.db")).unwrap();
+        let logs = directory.path().join("logs");
+        fs::create_dir_all(logs.join("nested")).unwrap();
+        fs::write(logs.join("nested/b.jsonl"), "b").unwrap();
+        fs::write(logs.join("a.jsonl"), "a").unwrap();
+        fs::write(logs.join("notes.txt"), "ignored").unwrap();
+        let parse = |content: &str| vec![content.to_owned()];
+        let paths = jsonl_files(&logs);
+
+        let mut listed = paths.clone();
+        listed.insert(1, logs.join("missing.jsonl"));
+        assert_eq!(
+            scan_logs(&storage, "test", listed, 1, None, parse).unwrap(),
+            ["a", "b"]
+        );
+
+        let fingerprint =
+            LogFileFingerprint::from_metadata(&fs::metadata(&paths[0]).unwrap()).unwrap();
+        let cached = || {
+            storage
+                .load_log_events(
+                    "test",
+                    &paths[0],
+                    fingerprint.size,
+                    fingerprint.modified_nanos,
+                    None,
+                )
+                .unwrap()
+        };
+        assert!(cached().is_some());
+        scan_logs(&storage, "test", vec![paths[1].clone()], 1, None, parse).unwrap();
+        assert!(cached().is_none());
     }
 
     #[test]
