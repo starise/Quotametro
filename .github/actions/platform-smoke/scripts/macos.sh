@@ -21,29 +21,36 @@ verify_app_signature() {
   codesign --verify --deep --strict --verbose=2 "${candidate}"
 }
 
+verify_developer_id() {
+  local details="$1"
+  local label="$2"
+
+  grep -Fq 'Authority=Developer ID Application:' <<<"${details}" || {
+    echo "${details}" >&2
+    echo "The macOS ${label} is not signed with a Developer ID Application identity." >&2
+    return 1
+  }
+  grep -Fq "TeamIdentifier=${QUOTAMETRO_EXPECTED_APPLE_TEAM_ID}" <<<"${details}" || {
+    echo "${details}" >&2
+    echo "The macOS ${label} has an unexpected Developer ID team." >&2
+    return 1
+  }
+  grep -Fq 'Timestamp=' <<<"${details}" || {
+    echo "${details}" >&2
+    echo "The macOS ${label} signature does not have a secure timestamp." >&2
+    return 1
+  }
+}
+
 verify_release_trust() {
   local candidate="${1:?macOS application bundle is required}"
   local details
 
   details="$(codesign -dv --verbose=4 "${candidate}" 2>&1)"
-  grep -Fq 'Authority=Developer ID Application:' <<<"${details}" || {
-    echo "${details}" >&2
-    echo 'The macOS app is not signed with a Developer ID Application identity.' >&2
-    return 1
-  }
-  grep -Fq "TeamIdentifier=${QUOTAMETRO_EXPECTED_APPLE_TEAM_ID}" <<<"${details}" || {
-    echo "${details}" >&2
-    echo 'The macOS app has an unexpected Developer ID team.' >&2
-    return 1
-  }
+  verify_developer_id "${details}" app
   grep -Eq 'flags=0x[0-9a-fA-F]+\([^)]*runtime[^)]*\)' <<<"${details}" || {
     echo "${details}" >&2
     echo 'The macOS app does not enable the hardened runtime.' >&2
-    return 1
-  }
-  grep -Fq 'Timestamp=' <<<"${details}" || {
-    echo "${details}" >&2
-    echo 'The macOS app signature does not have a secure timestamp.' >&2
     return 1
   }
   spctl --assess --type execute --verbose=2 "${candidate}"
@@ -74,7 +81,7 @@ cleanup() {
   if test -n "${app_pid}"; then
     kill "${app_pid}" 2>/dev/null || true
     wait "${app_pid}" 2>/dev/null || true
-  elif test -n "${binary}"; then
+  else
     pkill -f "${binary}" 2>/dev/null || true
   fi
   if test "${mounted}" = true; then
@@ -97,21 +104,7 @@ if test "${release_validation}" = true; then
   xattr -w com.apple.quarantine "${quarantine_value}" "${dmg}"
   codesign --verify --strict --verbose=2 "${dmg}"
   dmg_details="$(codesign -dv --verbose=4 "${dmg}" 2>&1)"
-  grep -Fq 'Authority=Developer ID Application:' <<<"${dmg_details}" || {
-    echo "${dmg_details}" >&2
-    echo 'The macOS DMG is not signed with a Developer ID Application identity.' >&2
-    exit 1
-  }
-  grep -Fq "TeamIdentifier=${QUOTAMETRO_EXPECTED_APPLE_TEAM_ID}" <<<"${dmg_details}" || {
-    echo "${dmg_details}" >&2
-    echo 'The macOS DMG has an unexpected Developer ID team.' >&2
-    exit 1
-  }
-  grep -Fq 'Timestamp=' <<<"${dmg_details}" || {
-    echo "${dmg_details}" >&2
-    echo 'The macOS DMG signature does not have a secure timestamp.' >&2
-    exit 1
-  }
+  verify_developer_id "${dmg_details}" DMG
 fi
 
 hdiutil attach "${dmg}" -mountpoint "${mount_dir}" -nobrowse -readonly >/dev/null

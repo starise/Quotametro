@@ -26,18 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/setup@v3.2.0
+      - uses: ./.github/actions/setup-toolchain
         with:
-          runtime: node@26
-          require-lockfile: true
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy,rustfmt
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri -> target
+          rust: 'true'
 
       - name: Check project contracts
         run: pnpm check:repo
