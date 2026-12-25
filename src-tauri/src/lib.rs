@@ -516,3 +516,13 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Quotametro");
 }
+
+#[cfg(test)]
+mod tests {
+    use tauri_plugin_global_shortcut::Shortcut;
+
+    #[test]
+    fn recorded_space_shortcut_is_accepted_by_the_parser() {
+        assert!("Ctrl+Space".parse::<Shortcut>().is_ok());
+    }
+}

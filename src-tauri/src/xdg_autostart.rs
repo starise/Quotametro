@@ -68,8 +68,20 @@ Icon=com.andreabrandi.quotametro\n\
 Terminal=false\n\
 StartupNotify=false\n\
 X-GNOME-Autostart-enabled=true\n",
-        quote_exec(executable.to_string_lossy().as_ref())
+        exec_line(executable.to_string_lossy().as_ref())
     )
+}
+
+fn exec_line(executable: &str) -> String {
+    // GLib looks the program up before expanding `%%`, so a `%` path cannot be the program itself.
+    if executable.contains('%') {
+        return format!(
+            "/bin/sh -c {} {}",
+            quote_exec(r#"exec "$0""#),
+            quote_exec(executable)
+        );
+    }
+    quote_exec(executable)
 }
 
 fn quote_exec(value: &str) -> String {
@@ -82,7 +94,10 @@ fn quote_exec(value: &str) -> String {
                 vec![character]
             }
         })
-        .collect::<String>();
+        .collect::<String>()
+        .replace('%', "%%")
+        // Desktop entry string values are unescaped once before `Exec` is parsed.
+        .replace('\\', r"\\");
     format!("\"{escaped}\"")
 }
 
@@ -112,9 +127,17 @@ mod tests {
 
     #[test]
     fn desktop_entry_quotes_reserved_exec_characters() {
-        let entry = desktop_entry(Path::new("/opt/Open Quota/$test`bin"));
-        assert!(entry.contains("Exec=\"/opt/Open Quota/\\$test\\`bin\""));
+        let entry = desktop_entry(Path::new(r#"/opt/Open Quota/$test`"\bin"#));
+        assert!(entry.contains(r#"Exec="/opt/Open Quota/\\$test\\`\\"\\\\bin""#));
         assert!(entry.contains("X-GNOME-Autostart-enabled=true"));
+    }
+
+    #[test]
+    fn desktop_entry_launches_a_percent_path_through_the_shell() {
+        let entry = desktop_entry(Path::new("/opt/100%/$dir/quotametro"));
+        assert!(
+            entry.contains(r#"Exec=/bin/sh -c "exec \\"\\$0\\"" "/opt/100%%/\\$dir/quotametro""#)
+        );
     }
 
     #[test]
