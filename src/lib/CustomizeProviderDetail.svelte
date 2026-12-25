@@ -2,13 +2,14 @@
   import { onDestroy } from 'svelte';
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
+  import { reorderMetrics } from './layoutOps';
   import type { ProviderCatalogIndex } from './metrics';
   import { sharedMotion } from './motion';
   import ProviderApiKeySection from './ProviderApiKeySection.svelte';
   import ProviderNameSection from './ProviderNameSection.svelte';
   import { pointerReorder } from './pointerReorder';
   import { canRenameProvider } from './providerNames';
-  import type { AppSettings, MetricLayout, MetricSection, ProviderLayout } from './types';
+  import type { AppSettings, MetricLayout, ProviderLayout } from './types';
 
   interface Props {
     settings: AppSettings;
@@ -84,37 +85,6 @@
     if (messageTimer) clearTimeout(messageTimer);
     messageTimer = setTimeout(() => (message = ''), 2500);
   }
-  function reorder(
-    draggedId: string,
-    target: MetricLayout,
-    section: MetricSection = target.section,
-  ) {
-    if (!provider || draggedId === target.id) return;
-    const metrics = [...provider.metrics];
-    const from = metrics.findIndex((metric) => metric.id === draggedId);
-    const to = metrics.findIndex((metric) => metric.id === target.id);
-    if (from < 0 || to < 0) return;
-    const [source] = metrics.splice(from, 1);
-    const moved = { ...source, section };
-    metrics.splice(to, 0, moved);
-    updateProvider({ ...provider, metrics });
-  }
-  function moveIntoSection(draggedId: string, section: MetricSection) {
-    if (!provider) return;
-    const metrics = [...provider.metrics];
-    const from = metrics.findIndex((metric) => metric.id === draggedId);
-    if (from < 0) return;
-    const [source] = metrics.splice(from, 1);
-    const moved = { ...source, section };
-    const lastInSection = metrics.reduce(
-      (last, metric, index) => (metric.section === section ? index : last),
-      -1,
-    );
-    const insertAt =
-      lastInSection >= 0 ? lastInSection + 1 : section === 'alwaysVisible' ? 0 : metrics.length;
-    metrics.splice(insertAt, 0, moved);
-    updateProvider({ ...provider, metrics });
-  }
 </script>
 
 {#if provider}
@@ -158,12 +128,8 @@
                 gripOnly: true,
                 touchGripOnly: true,
                 onReorder: (targetId) => {
-                  if (targetId.startsWith('section:')) {
-                    moveIntoSection(metric.id, targetId.slice(8) as MetricSection);
-                    return;
-                  }
-                  const target = provider.metrics.find((item) => item.id === targetId);
-                  if (target) reorder(metric.id, target, target.section);
+                  const changed = reorderMetrics(provider, metric.id, targetId);
+                  if (changed) updateProvider(changed);
                 },
                 onStart: onReorderStart,
                 onEnd: onReorderEnd,

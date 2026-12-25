@@ -119,6 +119,24 @@ describe('pointer reorder integrations', () => {
     expect(onNameChange).not.toHaveBeenCalled();
   });
 
+  it('announces the list switch and chevron with the provider display name', () => {
+    render(CustomizeProviderList, {
+      settings: { ...settings, providerNames: { claude: 'Work' } },
+      catalog: providerCatalogIndex,
+      onOpen: vi.fn(),
+      onChange: vi.fn(),
+      onReorderStart: vi.fn(),
+      onReorderEnd: vi.fn(),
+      onSettings: vi.fn(),
+      reducedMotion: false,
+    });
+
+    for (const name of ['Codex', 'Work']) {
+      expect(screen.getByRole('checkbox', { name: `Enable ${name}` })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: `Customize ${name}` })).toBeInTheDocument();
+    }
+  });
+
   it('keeps dashboard visibility and menu bar stars independent', async () => {
     const onChange = vi.fn();
     const independent = structuredClone(settings);

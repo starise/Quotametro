@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { HoverDetail } from './hoverDetail.svelte';
   import Icon from './Icon.svelte';
   import ModelUsageDetail from './ModelUsageDetail.svelte';
   import { formatMetricValue, formatUsageCost } from './metricFormat';
@@ -10,10 +11,8 @@
     period: UsagePeriod | null;
   }
   let { label, period }: Props = $props();
-  let open = $state(false);
-  let detailTop = $state(8);
-  let showTimer: ReturnType<typeof setTimeout> | undefined;
-  let hideTimer: ReturnType<typeof setTimeout> | undefined;
+  const detail = new HoverDetail(400);
+  onDestroy(detail.destroy);
 
   function reading(value: UsagePeriod | null) {
     if (!value) return 'No data';
@@ -57,34 +56,9 @@
     ].join('\n');
   }
   function scheduleShow(event: Event) {
-    if (!period?.modelBreakdown?.models.length || open || showTimer) return;
-    if (hideTimer) clearTimeout(hideTimer);
-    const target = event.currentTarget as HTMLElement;
-    const rect = target.getBoundingClientRect();
-    const estimatedHeight = Math.min(86 + period.modelBreakdown.models.length * 52, 360);
-    detailTop = Math.max(8, Math.min(rect.bottom + 7, window.innerHeight - estimatedHeight - 8));
-    showTimer = setTimeout(() => {
-      open = true;
-      showTimer = undefined;
-    }, 400);
+    const models = period?.modelBreakdown?.models.length;
+    if (models) detail.show(event.currentTarget, Math.min(86 + models * 52, 360));
   }
-  function scheduleHide() {
-    if (showTimer) clearTimeout(showTimer);
-    showTimer = undefined;
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = setTimeout(() => {
-      open = false;
-      hideTimer = undefined;
-    }, 180);
-  }
-  function keepOpen() {
-    if (hideTimer) clearTimeout(hideTimer);
-    hideTimer = undefined;
-  }
-  onDestroy(() => {
-    if (showTimer) clearTimeout(showTimer);
-    if (hideTimer) clearTimeout(hideTimer);
-  });
 </script>
 
 <div class="usage-row">
@@ -109,23 +83,23 @@
     data-tooltip={valueTooltip(period)}
     disabled={!period?.modelBreakdown?.models.length}
     onmouseenter={scheduleShow}
-    onmouseleave={scheduleHide}
+    onmouseleave={detail.hide}
     onfocus={scheduleShow}
-    onblur={scheduleHide}
+    onblur={detail.hide}
   >
     {reading(period)}
   </button>
 </div>
 
-{#if open && period?.modelBreakdown}
+{#if detail.open && period?.modelBreakdown}
   <ModelUsageDetail
     title={label}
     breakdown={period.modelBreakdown}
     estimatedCostUsd={period.estimatedCostUsd}
     estimateComplete={period.estimateComplete}
-    top={detailTop}
-    onEnter={keepOpen}
-    onLeave={scheduleHide}
+    top={detail.top}
+    onEnter={detail.keepOpen}
+    onLeave={detail.hide}
   />
 {/if}
 

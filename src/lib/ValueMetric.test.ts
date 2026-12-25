@@ -350,6 +350,27 @@ describe('ValueMetric', () => {
     }
   });
 
+  it('stays open when the pointer returns to the trigger within the close delay', async () => {
+    vi.useFakeTimers();
+    try {
+      renderClaudeResets();
+      const trigger = screen.getByRole('button', { name: 'Rate Limit Resets: 2 available' });
+      await fireEvent.mouseEnter(trigger);
+      await vi.advanceTimersByTimeAsync(350);
+      await fireEvent.mouseLeave(trigger);
+      await vi.advanceTimersByTimeAsync(100);
+      await fireEvent.mouseEnter(trigger);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(screen.getByRole('dialog', { name: 'Rate Limit Resets details' })).toBeInTheDocument();
+
+      await fireEvent.mouseLeave(trigger);
+      await vi.advanceTimersByTimeAsync(180);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('behaves as an anchored popover and closes with Escape', async () => {
     vi.useFakeTimers();
     try {

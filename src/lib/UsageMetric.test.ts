@@ -40,6 +40,37 @@ describe('UsageMetric model detail', () => {
     expect(detail).toHaveTextContent('25%');
   });
 
+  it('stays open when the pointer returns to the trigger within the close delay', async () => {
+    vi.useFakeTimers();
+    render(UsageMetric, {
+      label: 'Today',
+      period: {
+        tokens: 500,
+        estimatedCostUsd: 0.03,
+        costEstimated: true,
+        estimateComplete: true,
+        unknownModels: [],
+        modelBreakdown: {
+          sourceNote: 'From local logs (estimated)',
+          models: [{ model: 'gpt-5.4', totalTokens: 500, costUsd: 0.03 }],
+        },
+      },
+    });
+
+    const reading = screen.getByRole('button', { name: '$0.03 · 500 tokens' });
+    await fireEvent.mouseEnter(reading);
+    await vi.advanceTimersByTimeAsync(400);
+    await fireEvent.mouseLeave(reading);
+    await vi.advanceTimersByTimeAsync(100);
+    await fireEvent.mouseEnter(reading);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(screen.getByRole('tooltip', { name: 'Today model usage' })).toBeInTheDocument();
+
+    await fireEvent.mouseLeave(reading);
+    await vi.advanceTimersByTimeAsync(180);
+    expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+  });
+
   it('shows the unknown model warning without inventing a model breakdown', () => {
     render(UsageMetric, {
       label: 'Today',

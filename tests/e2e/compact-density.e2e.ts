@@ -20,7 +20,7 @@ test('tightens headers and rows in compact density', async ({ page }) => {
   await expect(provider.locator('b')).toHaveCSS('font-size', '13px');
   await expect(provider.locator('small')).toHaveCSS('font-size', '10px');
 
-  await page.getByRole('button', { name: 'Customize claude' }).click();
+  await page.getByRole('button', { name: 'Customize Claude' }).click();
   const metric = page.locator('.customize-metric-row').first();
   await expect(metric).toHaveCSS('min-height', '32px');
   await expect(metric).toHaveCSS('padding-top', '6px');
