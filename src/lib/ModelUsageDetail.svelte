@@ -100,7 +100,7 @@
       color: var(--text);
       background: color-mix(in srgb, var(--tray) 97%, transparent);
       box-shadow: 0 12px 36px rgba(0, 0, 0, 0.28);
-      animation: model-detail-in 120ms ease-out both;
+      animation: detail-drop-in 120ms ease-out both;
     }
 
     .model-usage-detail h3 {
@@ -168,17 +168,6 @@
       font-size: 10px;
       line-height: 13px;
       text-align: center;
-    }
-
-    @keyframes model-detail-in {
-      from {
-        opacity: 0;
-        transform: translateY(-2px) scale(0.98);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
     }
 
     :root[data-density='compact'] .model-usage-detail h3 {

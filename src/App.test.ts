@@ -904,7 +904,7 @@ describe('Quotametro dashboard', () => {
     render(App);
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not connect to Codex.');
     const outdated = screen.getByText((_, element) =>
-      Boolean(element?.classList.contains('status-badge')),
+      Boolean(element?.classList.contains('provider-stale-badge')),
     );
     expect(outdated).toHaveAttribute('data-tooltip', expect.stringMatching(/^Last updated/));
     expect(outdated).toHaveTextContent(/^Outdated\. Last updated/);

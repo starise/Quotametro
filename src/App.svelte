@@ -1076,7 +1076,6 @@
     .popover {
       position: relative;
       display: flex;
-      width: 100%;
       height: 100%;
       flex-direction: column;
       overflow: hidden;
@@ -1221,21 +1220,26 @@
 
     .footer {
       display: flex;
-      min-height: 58px;
+      min-height: 52px;
       align-items: center;
       gap: 12px;
-      padding: 10px 14px;
-      border-top: 1px solid var(--separator);
-      background: color-mix(in srgb, var(--tray) 92%, transparent);
+      padding: 12px 14px;
+      background: color-mix(in srgb, var(--tray) 94%, transparent);
+      box-shadow: 0 -10px 18px -18px rgba(0, 0, 0, 0.65);
     }
 
     .identity {
       display: flex;
       align-items: center;
       gap: 8px;
+      padding: 0;
+      border: 0;
       color: var(--secondary);
+      background: none;
       font-size: 10px;
-      line-height: 14px;
+      line-height: 12px;
+      text-align: left;
+      cursor: pointer;
     }
 
     .identity-logo {
@@ -1314,15 +1318,19 @@
     }
 
     .options-menu > summary {
-      display: grid;
-      width: 30px;
-      height: 30px;
-      border-radius: 50%;
-      color: var(--secondary);
+      display: flex;
+      height: 26px;
+      align-items: center;
+      gap: 4px;
+      padding: 0 9px 0 10px;
+      border: 1px solid var(--separator);
+      border-radius: 8px;
+      color: var(--text);
+      background: color-mix(in srgb, var(--card) 72%, transparent);
       cursor: pointer;
-      font-size: 13px;
+      font-size: 11px;
+      font-weight: 550;
       list-style: none;
-      place-items: center;
     }
 
     .options-menu > summary::-webkit-details-marker {
@@ -1332,14 +1340,15 @@
     .options-menu > div {
       position: absolute;
       right: 0;
-      bottom: 36px;
+      bottom: 34px;
       z-index: 10;
-      width: 130px;
-      padding: 4px;
-      border: 1px solid var(--separator);
-      border-radius: 9px;
+      width: 172px;
+      padding: 6px;
+      border-radius: 10px;
       background: var(--tray);
-      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28);
+      transform-origin: bottom right;
+      animation: menu-in 180ms ease-out both;
     }
 
     .options-menu button {
@@ -1354,16 +1363,24 @@
     }
 
     .screen-header {
+      position: sticky;
+      top: 0;
+      z-index: 5;
       display: grid;
-      min-height: 30px;
+      min-height: 44px;
       align-items: center;
-      grid-template-columns: 54px 1fr 54px;
-      margin-bottom: 8px;
+      grid-template-columns: 44px 1fr 44px;
+      margin: 0 -14px 12px;
+      padding: 0 14px;
+      background: color-mix(in srgb, var(--tray) 94%, transparent);
+      box-shadow: 0 10px 18px -20px rgba(0, 0, 0, 0.8);
+      backdrop-filter: blur(18px);
     }
 
     .screen-header h1 {
       margin: 0;
-      font-size: 14px;
+      font-size: 13px;
+      font-weight: 600;
       text-align: center;
     }
 
@@ -1389,24 +1406,16 @@
       text-align: left;
     }
 
-    .screen-header > button:first-child {
-      font-size: 23px;
-      line-height: 20px;
-    }
-
     .screen-header .text-button {
+      width: 28px;
+      height: 28px;
       justify-self: end;
-      color: var(--accent-text);
-      font-size: 10px;
+      overflow: hidden;
+      color: var(--secondary);
     }
 
     .screen-header button:hover {
       background: var(--button-hover);
-    }
-
-    .content {
-      padding: 14px 14px 12px;
-      scrollbar-width: none;
     }
 
     .content--chrome {
@@ -1431,33 +1440,10 @@
       transform-origin: 50% 45%;
     }
 
-    .footer {
-      min-height: 52px;
-      padding: 12px 14px;
-      border-top: 0;
-      background: color-mix(in srgb, var(--tray) 94%, transparent);
-      box-shadow: 0 -10px 18px -18px rgba(0, 0, 0, 0.65);
-    }
-
-    :root[data-density='compact'] .content {
-      padding: 9px 11px 7px;
-    }
-
     :root[data-density='compact'] .footer {
       min-height: 48px;
       padding-top: 6px;
       padding-bottom: 6px;
-    }
-
-    .identity {
-      padding: 0;
-      border: 0;
-      color: var(--secondary);
-      background: none;
-      font-size: 10px;
-      line-height: 12px;
-      text-align: left;
-      cursor: pointer;
     }
 
     .identity:disabled {
@@ -1506,59 +1492,6 @@
       outline-offset: 1px;
     }
 
-    .options-menu {
-      margin-left: auto;
-    }
-
-    .footer-actions .options-menu {
-      margin-left: 0;
-    }
-
-    .options-menu > summary {
-      display: flex;
-      width: auto;
-      height: 26px;
-      align-items: center;
-      gap: 4px;
-      padding: 0 9px 0 10px;
-      border: 1px solid var(--separator);
-      border-radius: 8px;
-      color: var(--text);
-      background: color-mix(in srgb, var(--card) 72%, transparent);
-      font-size: 11px;
-      font-weight: 550;
-    }
-
-    .options-menu > summary i {
-      margin-top: -2px;
-      font-size: 11px;
-      font-style: normal;
-    }
-
-    .options-menu > div {
-      bottom: 34px;
-      width: 172px;
-      padding: 6px;
-      border: 0;
-      border-radius: 10px;
-      box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28);
-      transform-origin: bottom right;
-      animation: menu-in 180ms ease-out both;
-    }
-
-    .screen-header {
-      position: sticky;
-      top: 0;
-      z-index: 5;
-      min-height: 44px;
-      grid-template-columns: 44px 1fr 44px;
-      margin: 0 -14px 12px;
-      padding: 0 14px;
-      background: color-mix(in srgb, var(--tray) 94%, transparent);
-      box-shadow: 0 10px 18px -20px rgba(0, 0, 0, 0.8);
-      backdrop-filter: blur(18px);
-    }
-
     .app-top-bar {
       position: relative;
       top: auto;
@@ -1570,11 +1503,6 @@
       padding: 0 14px;
     }
 
-    .screen-header h1 {
-      font-size: 13px;
-      font-weight: 600;
-    }
-
     .screen-header button:first-child {
       display: grid;
       width: 28px;
@@ -1582,15 +1510,9 @@
       padding: 0;
       border-radius: 50%;
       background: var(--button-hover);
+      font-size: 23px;
+      line-height: 20px;
       place-items: center;
-    }
-
-    .screen-header .text-button {
-      width: 28px;
-      height: 28px;
-      overflow: hidden;
-      color: var(--secondary);
-      font-size: inherit;
     }
 
     .options-menu .menu-item,
@@ -1677,21 +1599,7 @@
       right: 14px;
       bottom: 62px;
       z-index: 90;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 7px 10px;
-      border: 1px solid var(--separator);
-      border-radius: 999px;
-      color: var(--text);
-      background: color-mix(in srgb, var(--tray) 96%, transparent);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
-      font-size: 10px;
-      animation: detail-in var(--motion-shared) both;
-    }
-
-    .transient-pill .symbol-icon {
-      color: #34c759;
     }
 
     .options-menu > summary .symbol-icon {
@@ -1794,12 +1702,6 @@
     .notice--blocking {
       color: var(--error);
       background: var(--error-bg);
-    }
-
-    .popover {
-      width: 100%;
-      min-width: 0;
-      max-width: 320px;
     }
   }
 </style>

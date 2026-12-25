@@ -429,7 +429,7 @@
 <style>
   :global {
     .settings-section {
-      margin-bottom: 10px;
+      margin-bottom: 14px;
     }
 
     .setting-row {
@@ -438,9 +438,9 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 6px 10px;
-      border-top: 1px solid var(--separator);
-      font-size: 11px;
+      padding: 9px 12px;
+      border: 0;
+      font-size: 13px;
     }
 
     .setting-row > span {
@@ -451,19 +451,55 @@
     }
 
     .setting-row b {
-      font-weight: 550;
+      font-weight: 400;
+    }
+
+    .setting-row .select-menu__trigger {
+      font-size: 13px;
     }
 
     .setting-row small {
       color: var(--secondary);
-      font-size: 9px;
+      font-size: 10px;
       line-height: 12px;
     }
 
     input[type='checkbox'] {
-      width: 15px;
-      height: 15px;
+      width: 28px;
+      height: 16px;
+      flex: 0 0 auto;
+      margin: 0;
+      appearance: none;
+      border-radius: 9px;
+      background: var(--meter-track);
       accent-color: var(--accent);
+      cursor: pointer;
+      transition: background-color 160ms ease;
+    }
+
+    input[type='checkbox']:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    input[type='checkbox']::after {
+      display: block;
+      width: 12px;
+      height: 12px;
+      margin: 2px;
+      border-radius: 50%;
+      background: white;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+      content: '';
+      transition: transform 160ms ease;
+    }
+
+    input[type='checkbox']:checked {
+      background: var(--accent);
+    }
+
+    input[type='checkbox']:checked::after {
+      transform: translateX(12px);
     }
 
     .settings-reset-button {
@@ -527,97 +563,11 @@
       opacity: 0.55;
     }
 
-    .permission-warning {
-      display: inline-grid;
-      width: 13px;
-      height: 13px;
-      margin-left: 3px;
-      border-radius: 50%;
-      color: white;
-      background: var(--warning);
-      font-size: 8px;
-      place-items: center;
-    }
-
-    .settings-note,
-    .version-row {
+    .settings-note {
       margin: 0;
       padding: 6px 10px 9px;
       color: var(--warning);
       font-size: 9px;
-    }
-
-    .version-row {
-      padding: 3px 0 8px;
-      color: var(--tertiary);
-      text-align: center;
-    }
-
-    .settings-section {
-      margin-bottom: 14px;
-      overflow: visible;
-      background: transparent;
-    }
-
-    .setting-row {
-      min-height: 40px;
-      padding: 9px 12px;
-      border: 0;
-      font-size: 13px;
-    }
-
-    .setting-row b {
-      font-weight: 400;
-    }
-
-    .setting-row .select-menu__trigger {
-      font-size: 13px;
-    }
-
-    .setting-row small {
-      font-size: 10px;
-      line-height: 12px;
-    }
-
-    input[type='checkbox'] {
-      width: 28px;
-      height: 16px;
-      flex: 0 0 auto;
-      margin: 0;
-      appearance: none;
-      border-radius: 9px;
-      background: var(--meter-track);
-      cursor: pointer;
-      transition: background-color 160ms ease;
-    }
-
-    input[type='checkbox']:focus-visible {
-      outline: 2px solid var(--accent);
-      outline-offset: 2px;
-    }
-
-    input[type='checkbox']::after {
-      display: block;
-      width: 12px;
-      height: 12px;
-      margin: 2px;
-      border-radius: 50%;
-      background: white;
-      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
-      content: '';
-      transition: transform 160ms ease;
-    }
-
-    input[type='checkbox']:checked {
-      background: var(--accent);
-    }
-
-    input[type='checkbox']:checked::after {
-      transform: translateX(12px);
-    }
-
-    .version-row {
-      font-size: 10px;
     }
 
     .setting-info {
@@ -642,48 +592,10 @@
       background: var(--card);
     }
 
-    .notification-actions {
-      padding: 8px 12px 10px;
-      border-top: 1px solid var(--separator);
-      border-radius: 0 0 12px 12px;
-      background: var(--card);
-    }
-
-    .notification-attention {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      color: var(--warning);
-    }
-
-    .notification-attention > span {
-      display: flex;
-      min-width: 0;
-      flex: 1;
-      flex-direction: column;
-      gap: 2px;
-    }
-
     .setting-row > span:has(.setting-info) {
       align-items: center;
       flex-direction: row;
       gap: 6px;
-    }
-
-    .notification-attention b {
-      font-size: 11px;
-      font-weight: 600;
-      line-height: 13px;
-    }
-
-    .notification-attention small {
-      color: var(--secondary);
-      font-size: 9px;
-      line-height: 12px;
-    }
-
-    .notification-attention .secondary-button {
-      flex: 0 0 auto;
     }
 
     .settings-update-error {
@@ -709,7 +621,6 @@
     }
 
     .settings-section > .setting-row {
-      border-top: 0;
       background: var(--card);
     }
 
@@ -717,14 +628,15 @@
       border-radius: 12px 12px 0 0;
     }
 
-    .settings-section h2 + .setting-row {
-      border-top: 0;
+    :root[data-density='compact'] .settings-section {
+      margin-bottom: 8px;
     }
 
     :root[data-density='compact'] .setting-row {
+      min-height: 32px;
       gap: 8px;
-      padding-right: 10px;
-      padding-left: 10px;
+      padding: 6px 10px;
+      font-size: 12px;
     }
 
     .settings-section > .setting-row:last-child,

@@ -19,23 +19,18 @@ interface ThemeBlock {
   tokens: string;
 }
 
+// A dark block lists only what differs from the base block, so its own values are found first.
+// The explicit light theme is the base block: the system dark block excludes it by selector.
+const base = tokenBlock(/@layer tokens\s*{\s*:root\s*{/);
+const systemDark = tokenBlock(
+  /@media \(prefers-color-scheme: dark\)\s*{\s*:root:not\(\[data-theme='light'\]\)\s*{/,
+);
+const explicitDark = tokenBlock(/:root\[data-theme='dark'\]\s*{/);
+
 const themeBlocks: ThemeBlock[] = [
-  { name: 'light', appearance: 'light', tokens: tokenBlock(/@layer tokens\s*{\s*:root\s*{/) },
-  {
-    name: 'dark',
-    appearance: 'dark',
-    tokens: tokenBlock(/@media \(prefers-color-scheme: dark\)\s*{\s*:root\s*{/),
-  },
-  {
-    name: 'explicit light',
-    appearance: 'light',
-    tokens: tokenBlock(/:root\[data-theme='light'\]\s*{/),
-  },
-  {
-    name: 'explicit dark',
-    appearance: 'dark',
-    tokens: tokenBlock(/:root\[data-theme='dark'\]\s*{/),
-  },
+  { name: 'light', appearance: 'light', tokens: base },
+  { name: 'dark', appearance: 'dark', tokens: `${systemDark}${base}` },
+  { name: 'explicit dark', appearance: 'dark', tokens: `${explicitDark}${base}` },
 ];
 
 function tokenBlock(opening: RegExp): string {
@@ -76,6 +71,15 @@ function mix(color: number[], percent: number, base: number[]): number[] {
 }
 
 describe('Quotametro colour contract', () => {
+  it('keeps the system dark and explicit dark palettes identical', () => {
+    const declarations = (block: string) =>
+      block
+        .split(';')
+        .map((line) => line.trim())
+        .filter(Boolean);
+    expect(declarations(explicitDark)).toEqual(declarations(systemDark));
+  });
+
   it.each(themeBlocks.filter(({ appearance }) => appearance === 'light'))(
     'draws brand text in a darker teal that reaches AA contrast in the $name theme',
     (theme) => {

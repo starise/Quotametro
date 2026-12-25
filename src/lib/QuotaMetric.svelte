@@ -223,11 +223,6 @@
       transform: translateX(-1px);
     }
 
-    .metric__reading strong {
-      color: var(--text);
-      font-weight: 450;
-    }
-
     .metric__reading button {
       padding: 0;
       border: 0;
