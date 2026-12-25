@@ -137,7 +137,9 @@ impl GrokAuthStore {
         }
         let expiry = expires_in
             .filter(|value| value.is_finite() && *value > 0.0)
-            .map(|seconds| now + Duration::milliseconds((seconds * 1_000.0).round() as i64))
+            .and_then(|seconds| {
+                now.checked_add_signed(Duration::milliseconds((seconds * 1_000.0).round() as i64))
+            })
             .or_else(|| token_expiry(&state.token))
             .unwrap_or_else(|| now + Duration::hours(1));
         state.entry.expires_at = Some(expiry.to_rfc3339_opts(SecondsFormat::Millis, true));

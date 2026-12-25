@@ -46,8 +46,13 @@ pub fn project(window: &QuotaWindow, now: DateTime<Utc>) -> PaceProjection {
     if window.period_seconds == 0 || resets_at <= now {
         return level_projection();
     }
-    let period = Duration::seconds(window.period_seconds as i64);
-    let starts_at = resets_at - period;
+    let Some(starts_at) = i64::try_from(window.period_seconds)
+        .ok()
+        .and_then(Duration::try_seconds)
+        .and_then(|period| resets_at.checked_sub_signed(period))
+    else {
+        return level_projection();
+    };
     let elapsed_seconds = now
         .signed_duration_since(starts_at)
         .num_milliseconds()
@@ -494,6 +499,16 @@ mod tests {
             project(&window(4.0, 0.02), now).severity,
             PaceSeverity::Untracked
         );
+    }
+
+    #[test]
+    fn projection_ignores_a_period_outside_the_date_range() {
+        let now = Utc.timestamp_opt(1_800_000_000, 0).unwrap();
+        for period_seconds in [100_000_000_000_000, 10_000_000_000_000_000] {
+            let mut huge = window(50.0, 0.5);
+            huge.period_seconds = period_seconds;
+            assert_eq!(project(&huge, now).severity, PaceSeverity::Untracked);
+        }
     }
 
     #[test]
