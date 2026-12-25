@@ -155,13 +155,20 @@ jobs:
               exit 1
             }
           else
+            base="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG/Quotametro_${RELEASE_TAG#v}"
+            notes="**Download**
+
+          - Windows: [x64 installer](${base}_x64-setup.exe) or [ARM64 installer](${base}_arm64-setup.exe)
+          - macOS: [Universal DMG](${base}_universal.dmg)
+          - Linux AppImage, updates itself: [x64](${base}_amd64.AppImage) or [ARM64](${base}_aarch64.AppImage)
+          - Linux Debian package, updates through your package manager: [x64](${base}_amd64.deb) or [ARM64](${base}_arm64.deb)"
             gh release create "$RELEASE_TAG" \
               --repo "$GITHUB_REPOSITORY" \
               --draft \
               --verify-tag \
               --title "Quotametro ${RELEASE_TAG#v}" \
               --generate-notes \
-              --notes $'**Which file do I need?**\n\n- Windows: `_x64-setup.exe`, or `_arm64-setup.exe` on ARM devices\n- Linux: `.AppImage` updates itself; `.deb` updates through your package manager\n- macOS: `_universal.dmg`'
+              --notes "$notes"
           fi
 
           release_id="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq '.databaseId')"
@@ -559,6 +566,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_ID: ${{ needs.prepare-release.outputs.release_id }}
+          INCLUDE_MACOS: ${{ steps.signatures.outputs.macos == 'true' }}
         run: |
           bash .github/scripts/verify-release-tag.sh \
             "$RELEASE_TAG" \
@@ -568,7 +576,13 @@ jobs:
             manifests+=(release-check/latest-macos.json)
           fi
           gh release upload "$RELEASE_TAG" "${manifests[@]}" --clobber
+          notes_args=()
+          if [[ "$INCLUDE_MACOS" != true ]]; then
+            # The release ships without a DMG, so its download link would be broken.
+            notes_args=(-f body="$(jq -r '.body // ""' release-check/release.json | sed '/^- macOS: /d')")
+          fi
           gh api --method PATCH "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" \
+            "${notes_args[@]}" \
             -F draft=false \
             -f make_latest=true
 
@@ -581,7 +595,10 @@ jobs:
             > release-check/release.json
           jq -e '.draft == false and any(.assets[]; .name == "latest.json")' \
             release-check/release.json >/dev/null
-          urls="$(jq -r '.assets[].browser_download_url' release-check/release.json | sort -u)"
+          # Include the links in the notes, so a renamed package cannot leave a broken one unnoticed.
+          urls="$(jq -r '.assets[].browser_download_url,
+            ((.body // "") | scan("\\]\\((https://[^)]+/releases/download/[^)]+)\\)")[])' \
+            release-check/release.json | sort -u)"
           while IFS= read -r url; do
             downloaded=false
             for attempt in 1 2 3 4 5; do
