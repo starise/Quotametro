@@ -1,67 +1,18 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
-import type { SettingsViewState, UpdateProgress } from './lib/types';
-import { liveState, providerCatalog, settingsState } from './test/appFixtures';
+import type { UpdateProgress } from './lib/types';
+import { liveState, settingsState, upToDate } from './test/appFixtures';
+import { type InvokeArgs, mockInvoke, mocks, resetTauriMocks } from './test/tauriHarness';
 
-const mocks = vi.hoisted(() => ({
-  invoke: vi.fn(),
-  listen: vi.fn(),
-  currentMonitor: vi.fn(),
-}));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
-vi.mock('@tauri-apps/api/window', () => ({
-  currentMonitor: mocks.currentMonitor,
-  getCurrentWindow: () => ({
-    scaleFactor: () => Promise.resolve(1),
-    innerSize: () => Promise.resolve({ width: 320, height: 600 }),
-  }),
-}));
+vi.mock('@tauri-apps/api/core', async () => (await import('./test/tauriHarness')).tauriCore);
+vi.mock('@tauri-apps/api/event', async () => (await import('./test/tauriHarness')).tauriEvent);
+vi.mock('@tauri-apps/api/window', async () => (await import('./test/tauriHarness')).tauriWindow);
 
-type InvokeArgs = { settings?: SettingsViewState['settings'] };
-type InvokeImplementation = (command: string, args?: InvokeArgs) => unknown;
-
-function mockInvoke(implementation: InvokeImplementation) {
-  mocks.invoke.mockImplementation((command: string, args?: InvokeArgs) => {
-    if (command === 'get_bootstrap_state') {
-      return Promise.all([
-        implementation('get_usage_state', args),
-        implementation('get_app_settings', args),
-      ]).then(([usage, settings]) => ({ usage, settings, catalog: providerCatalog }));
-    }
-    return implementation(command, args);
-  });
-}
+const newRelease = { ...upToDate, available: true, version: '0.2.0' };
 
 describe('Quotametro update lifecycle', () => {
-  beforeEach(() => {
-    mocks.currentMonitor.mockResolvedValue({
-      scaleFactor: 1,
-      workArea: { size: { width: 1280, height: 700 } },
-    });
-    mocks.listen.mockReset().mockResolvedValue(vi.fn());
-    mocks.invoke.mockReset();
-    mockInvoke((command: string, args?: InvokeArgs) => {
-      if (command === 'get_usage_state') return Promise.resolve(liveState);
-      if (command === 'get_app_settings') return Promise.resolve(settingsState);
-      if (command === 'save_app_settings')
-        return Promise.resolve({
-          ...settingsState,
-          settings: args?.settings ?? settingsState.settings,
-        });
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
-      return Promise.reject(new Error(`unexpected command ${command}`));
-    });
-  });
+  beforeEach(resetTauriMocks);
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
@@ -116,14 +67,7 @@ describe('Quotametro update lifecycle', () => {
           settings: args?.settings ?? settingsState.settings,
         });
       if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: true,
-          currentVersion: '0.1.0',
-          version: '0.2.0',
-          body: 'New release',
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+        return Promise.resolve({ ...newRelease, body: 'New release' });
       return Promise.resolve();
     });
     render(App);
@@ -150,14 +94,7 @@ describe('Quotametro update lifecycle', () => {
       if (command === 'get_app_settings') return Promise.resolve(settingsState);
       if (command === 'save_app_settings') return Promise.resolve(settingsState);
       if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: true,
-          currentVersion: '0.1.0',
-          version: '0.2.0',
-          body: null,
-          installable: false,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+        return Promise.resolve({ ...newRelease, installable: false });
       if (command === 'open_update_page') return Promise.resolve();
       return Promise.resolve();
     });
@@ -182,14 +119,7 @@ describe('Quotametro update lifecycle', () => {
       if (command === 'get_app_settings') return Promise.resolve(settingsState);
       if (command === 'save_app_settings') return Promise.resolve(settingsState);
       if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: true,
-          currentVersion: '0.1.0',
-          version: '0.2.0',
-          body: 'Safer updates',
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+        return Promise.resolve({ ...newRelease, body: 'Safer updates' });
       if (command === 'install_update') return Promise.resolve();
       return Promise.resolve();
     });
@@ -226,15 +156,7 @@ describe('Quotametro update lifecycle', () => {
       if (command === 'get_usage_state') return Promise.resolve(liveState);
       if (command === 'get_app_settings') return Promise.resolve(settingsState);
       if (command === 'save_app_settings') return Promise.resolve(settingsState);
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: true,
-          currentVersion: '0.1.0',
-          version: '0.2.0',
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+      if (command === 'check_for_updates') return Promise.resolve(newRelease);
       if (command === 'install_update')
         return Promise.reject({
           code: 'download_forbidden',

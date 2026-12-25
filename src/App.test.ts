@@ -5,7 +5,6 @@ import type { PanelHeightMode } from './lib/backend';
 import * as shareCard from './lib/shareCard';
 import type {
   AppSettings,
-  ProviderCatalog,
   ProviderViewState,
   SettingsViewState,
   UsageViewState,
@@ -17,75 +16,28 @@ import {
   liveState,
   providerCatalog,
   settingsState,
+  upToDate,
 } from './test/appFixtures';
 import { required } from './test/required';
+import {
+  appCommands,
+  drainMicrotasks,
+  type InvokeArgs,
+  mockInvoke,
+  mocks,
+  resetTauriMocks,
+  stubReducedMotion,
+  stubTauriInternals,
+} from './test/tauriHarness';
 
-const mocks = vi.hoisted(() => ({
-  invoke: vi.fn(),
-  listen: vi.fn(),
-  currentMonitor: vi.fn(),
-  startDragging: vi.fn(),
-  startResizeDragging: vi.fn(),
-}));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
-vi.mock('@tauri-apps/api/window', () => ({
-  currentMonitor: mocks.currentMonitor,
-  getCurrentWindow: () => ({
-    scaleFactor: () => Promise.resolve(1),
-    innerSize: () => Promise.resolve({ width: 320, height: 600 }),
-    startDragging: mocks.startDragging,
-    startResizeDragging: mocks.startResizeDragging,
-  }),
-}));
-
-type InvokeArgs = {
-  settings?: SettingsViewState['settings'];
-  providerId?: string;
-  linkIndex?: number;
-  height?: number;
-  adjustment?: number;
-};
-type InvokeImplementation = (command: string, args?: InvokeArgs) => unknown;
-
-function mockInvoke(
-  implementation: InvokeImplementation,
-  catalog: ProviderCatalog = providerCatalog,
-) {
-  mocks.invoke.mockImplementation((command: string, args?: InvokeArgs) => {
-    if (command === 'get_bootstrap_state') {
-      return Promise.all([
-        implementation('get_usage_state', args),
-        implementation('get_app_settings', args),
-      ]).then(([usage, settings]) => ({ usage, settings, catalog }));
-    }
-    return implementation(command, args);
-  });
-}
+vi.mock('@tauri-apps/api/core', async () => (await import('./test/tauriHarness')).tauriCore);
+vi.mock('@tauri-apps/api/event', async () => (await import('./test/tauriHarness')).tauriEvent);
+vi.mock('@tauri-apps/api/window', async () => (await import('./test/tauriHarness')).tauriWindow);
 
 describe('Quotametro dashboard', () => {
   beforeEach(() => {
-    mocks.currentMonitor.mockResolvedValue({
-      scaleFactor: 1,
-      workArea: { size: { width: 1280, height: 700 } },
-    });
-    mocks.listen.mockReset().mockResolvedValue(vi.fn());
-    mocks.startDragging.mockReset().mockResolvedValue(undefined);
-    mocks.startResizeDragging.mockReset().mockResolvedValue(undefined);
-    mocks.invoke.mockReset();
+    resetTauriMocks();
     mockInvoke((command: string, args?: InvokeArgs) => {
-      if (
-        command === 'get_usage_state' ||
-        command === 'refresh_usage' ||
-        command === 'refresh_provider_usage'
-      )
-        return Promise.resolve(liveState);
-      if (command === 'get_app_settings') return Promise.resolve(settingsState);
-      if (command === 'save_app_settings')
-        return Promise.resolve({
-          ...settingsState,
-          settings: args?.settings ?? settingsState.settings,
-        });
       if (command === 'request_notification_permission')
         return Promise.resolve({ ...settingsState, notificationPermission: 'granted' });
       if (command === 'open_notification_settings') return Promise.resolve();
@@ -105,19 +57,15 @@ describe('Quotametro dashboard', () => {
         return Promise.resolve('C:\\Quotametro\\logs\\quotametro.log');
       if (command === 'open_log_folder') return Promise.resolve();
       if (command === 'dismiss_main_window') return Promise.resolve();
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
-      return Promise.reject(new Error(`unexpected command ${command}`));
+      return appCommands(command, args);
     });
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    vi.useRealTimers();
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   it('renders quota, total spend, and the 30-day trend from backend data', async () => {
     const { container } = render(App);
@@ -188,15 +136,10 @@ describe('Quotametro dashboard', () => {
   });
 
   it('provides a native drag surface and hide control in floating window mode', async () => {
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      configurable: true,
-      value: {},
-    });
-    const userAgent = navigator.userAgent;
-    Object.defineProperty(navigator, 'userAgent', {
-      configurable: true,
-      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-    });
+    stubTauriInternals();
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    );
     const defaultInvoke = required(mocks.invoke.getMockImplementation());
     mockInvoke((command: string, args?: InvokeArgs) => {
       if (command === 'get_app_settings')
@@ -208,34 +151,24 @@ describe('Quotametro dashboard', () => {
       return defaultInvoke(command, args);
     });
 
-    try {
-      const { container } = render(App);
-      await screen.findByText('Plus');
-      const dragSurface = container.querySelector<HTMLElement>('.floating-chrome__drag');
-      expect(dragSurface).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Hide Quotametro' })).toBeInTheDocument();
-      expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
-        'panel-resize-dragger--bottom',
-      );
+    const { container } = render(App);
+    await screen.findByText('Plus');
+    const dragSurface = container.querySelector<HTMLElement>('.floating-chrome__drag');
+    expect(dragSurface).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Hide Quotametro' })).toBeInTheDocument();
+    expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
+      'panel-resize-dragger--bottom',
+    );
 
-      await fireEvent.pointerDown(required(dragSurface), { button: 0 });
-      expect(mocks.startDragging).toHaveBeenCalledOnce();
-    } finally {
-      delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: userAgent });
-    }
+    await fireEvent.pointerDown(required(dragSurface), { button: 0 });
+    expect(mocks.startDragging).toHaveBeenCalledOnce();
   });
 
   it('refreshes the resize edge after switching from floating window to tray popup', async () => {
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      configurable: true,
-      value: {},
-    });
-    const userAgent = navigator.userAgent;
-    Object.defineProperty(navigator, 'userAgent', {
-      configurable: true,
-      value: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
-    });
+    stubTauriInternals();
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue(
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
+    );
     let appliedMode: AppSettings['windowMode'] = 'floating';
     const defaultInvoke = required(mocks.invoke.getMockImplementation());
     mockInvoke((command: string, args?: InvokeArgs) => {
@@ -256,26 +189,21 @@ describe('Quotametro dashboard', () => {
       return defaultInvoke(command, args);
     });
 
-    try {
-      render(App);
-      await screen.findByText('Plus');
-      expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
-        'panel-resize-dragger--bottom',
-      );
-      await fireEvent.click(screen.getByLabelText('Open options'));
-      await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      await fireEvent.click(screen.getByRole('combobox', { name: 'Window Mode' }));
-      await fireEvent.click(screen.getByRole('option', { name: 'Tray Popup' }));
+    render(App);
+    await screen.findByText('Plus');
+    expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
+      'panel-resize-dragger--bottom',
+    );
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(screen.getByRole('combobox', { name: 'Window Mode' }));
+    await fireEvent.click(screen.getByRole('option', { name: 'Tray Popup' }));
 
-      await waitFor(() =>
-        expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
-          'panel-resize-dragger--top',
-        ),
-      );
-    } finally {
-      delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-      Object.defineProperty(navigator, 'userAgent', { configurable: true, value: userAgent });
-    }
+    await waitFor(() =>
+      expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
+        'panel-resize-dragger--top',
+      ),
+    );
   });
 
   it('renders provider-specific quotas alongside unpriced Antigravity tokens', async () => {
@@ -335,15 +263,7 @@ describe('Quotametro dashboard', () => {
           providers: { claude: claudeState, codex: codexState, antigravity: antigravityState },
         });
       if (command === 'get_app_settings') return Promise.resolve(multiProviderSettings);
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+      if (command === 'check_for_updates') return Promise.resolve(upToDate);
       return Promise.resolve(multiProviderSettings);
     });
 
@@ -397,15 +317,7 @@ describe('Quotametro dashboard', () => {
       if (command === 'get_panel_resize_edge') return Promise.resolve('bottom');
       if (command === 'get_panel_height_mode') return Promise.resolve('automatic');
       if (command === 'fit_panel_to_content') return Promise.resolve(true);
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+      if (command === 'check_for_updates') return Promise.resolve(upToDate);
       return Promise.resolve();
     });
 
@@ -433,7 +345,7 @@ describe('Quotametro dashboard', () => {
       ([command]) => command === 'save_app_settings',
     ).length;
     await fireEvent.keyDown(document, { key: 'z', ctrlKey: true });
-    await Promise.resolve();
+    await drainMicrotasks();
     expect(
       mocks.invoke.mock.calls.filter(([command]) => command === 'save_app_settings'),
     ).toHaveLength(savesAfterRename);
@@ -587,7 +499,14 @@ describe('Quotametro dashboard', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
     expect(screen.getByText('$3.84 · 2.1M tokens')).toBeInTheDocument();
     await waitFor(() =>
-      expect(mocks.invoke).toHaveBeenCalledWith('save_app_settings', expect.any(Object)),
+      expect(mocks.invoke).toHaveBeenCalledWith(
+        'save_app_settings',
+        expect.objectContaining({
+          settings: expect.objectContaining({
+            providers: [{ ...settingsState.settings.providers[0], expanded: true }],
+          }),
+        }),
+      ),
     );
   });
 
@@ -734,16 +653,6 @@ describe('Quotametro dashboard', () => {
     });
   });
 
-  it('enforces the two-pinned-metrics limit in Customize', async () => {
-    render(App);
-    await screen.findByText('Plus');
-    await fireEvent.click(screen.getByLabelText('Open options'));
-    await fireEvent.click(screen.getByRole('button', { name: 'Customize' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Customize codex' }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Pin Today' }));
-    expect(screen.getByText('Up to 2 stars per provider')).toBeInTheDocument();
-  });
-
   it('persists Used/Left changes made directly from a quota row', async () => {
     render(App);
     await screen.findByText('Plus');
@@ -849,15 +758,7 @@ describe('Quotametro dashboard', () => {
           trayAvailable: false,
           platformSummary: 'GNOME · Wayland · standalone window',
         });
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+      if (command === 'check_for_updates') return Promise.resolve(upToDate);
       return Promise.resolve();
     });
     render(App);
@@ -948,53 +849,42 @@ describe('Quotametro dashboard', () => {
   });
 
   it('keeps the reset panel mode when an older mode read finishes late', async () => {
-    let resolvePanelMode: ((mode: 'manual') => void) | undefined;
+    const modeReads: Array<(mode: 'manual') => void> = [];
     mockInvoke((command: string) => {
       if (command === 'get_usage_state') return Promise.resolve(liveState);
       if (command === 'get_app_settings') return Promise.resolve(settingsState);
       if (command === 'reset_all_settings')
         return Promise.resolve({ ...settingsState, settingsRevision: 1 });
       if (command === 'get_panel_height_mode')
-        return new Promise<'manual'>((resolve) => (resolvePanelMode = resolve));
+        return new Promise<'manual'>((resolve) => modeReads.push(resolve));
       if (command === 'get_panel_resize_edge') return Promise.resolve('top');
       if (command === 'fit_panel_to_content') return Promise.resolve(true);
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
+      if (command === 'check_for_updates') return Promise.resolve(upToDate);
       return Promise.resolve();
     });
-    (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__ = {};
-    try {
-      render(App);
-      await screen.findByText('Plus');
-      await fireEvent.click(screen.getByLabelText('Open options'));
-      await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      await fireEvent.click(screen.getByRole('button', { name: 'Reset All Settings…' }));
-      await fireEvent.click(screen.getByRole('button', { name: 'Reset All' }));
-      await waitFor(() =>
-        expect(mocks.invoke).toHaveBeenCalledWith('reset_all_settings', {
-          expectedSettingsRevision: 0,
-          expectedAccountRevision: 0,
-        }),
-      );
-      await screen.findByText('All settings restored');
-      resolvePanelMode?.('manual');
-      await Promise.resolve();
-      expect(screen.getByRole('combobox', { name: 'Panel Height' })).toHaveTextContent('Automatic');
-      await waitFor(() =>
-        expect(
-          mocks.invoke.mock.calls.filter(([command]) => command === 'get_panel_resize_edge').length,
-        ).toBeGreaterThanOrEqual(2),
-      );
-    } finally {
-      delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-    }
+    stubTauriInternals();
+    render(App);
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset All Settings…' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Reset All' }));
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith('reset_all_settings', {
+        expectedSettingsRevision: 0,
+        expectedAccountRevision: 0,
+      }),
+    );
+    await screen.findByText('All settings restored');
+    expect(modeReads.length).toBeGreaterThan(1);
+    modeReads[0]('manual');
+    await drainMicrotasks();
+    expect(screen.getByRole('combobox', { name: 'Panel Height' })).toHaveTextContent('Automatic');
+    await waitFor(() =>
+      expect(
+        mocks.invoke.mock.calls.filter(([command]) => command === 'get_panel_resize_edge').length,
+      ).toBeGreaterThanOrEqual(2),
+    );
   });
 
   it('offers system settings only when enabled notifications are blocked', async () => {
@@ -1561,58 +1451,31 @@ describe('Quotametro dashboard', () => {
   });
 
   it('honors Reduce Motion without overriding a manually sized native panel', async () => {
-    const originalMatchMedia = window.matchMedia;
     const defaultInvoke = required(mocks.invoke.getMockImplementation());
     mocks.invoke.mockImplementation((command: string, args?: InvokeArgs) => {
       if (command === 'get_panel_height_mode') return Promise.resolve('manual');
       return defaultInvoke(command, args);
     });
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: true,
-      media: '(prefers-reduced-motion: reduce)',
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    });
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      configurable: true,
-      value: {},
-    });
-    try {
-      render(App);
-      await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
-      await screen.findByText('Plus');
-      await fireEvent.click(screen.getByLabelText('Open options'));
-      await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      await waitFor(() =>
-        expect(screen.getByRole('combobox', { name: 'Panel Height' })).toHaveTextContent('Manual'),
-      );
-      await fireEvent.click(screen.getByLabelText('Back'));
-      mocks.invoke.mockClear();
-      await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(mocks.invoke).not.toHaveBeenCalledWith('fit_panel_to_content', expect.anything());
-    } finally {
-      delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-      window.matchMedia = originalMatchMedia;
-    }
+    stubReducedMotion(true);
+    stubTauriInternals();
+    render(App);
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'Panel Height' })).toHaveTextContent('Manual'),
+    );
+    await fireEvent.click(screen.getByLabelText('Back'));
+    mocks.invoke.mockClear();
+    vi.useFakeTimers();
+    await fireEvent.click(screen.getByRole('button', { name: 'Show more' }));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mocks.invoke).not.toHaveBeenCalledWith('fit_panel_to_content', expect.anything());
   });
 
   it('lets the app preference reduce animations independently of the system setting', async () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: false,
-      media: '(prefers-reduced-motion: reduce)',
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    });
+    stubReducedMotion(false);
     mockInvoke((command: string, args?: InvokeArgs) => {
       if (command === 'get_usage_state') return Promise.resolve(liveState);
       if (command === 'get_app_settings')
@@ -1631,54 +1494,36 @@ describe('Quotametro dashboard', () => {
       if (command === 'fit_panel_to_content') return Promise.resolve(true);
       return Promise.resolve();
     });
-    try {
-      render(App);
-      await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
-      await screen.findByText('Plus');
-      await fireEvent.click(screen.getByLabelText('Open options'));
-      await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      const toggle = screen.getByRole('checkbox', { name: 'Reduce Animations' });
-      expect(toggle).toBeChecked();
-      await fireEvent.click(toggle);
-      await waitFor(() =>
-        expect(mocks.invoke).toHaveBeenCalledWith(
-          'save_app_settings',
-          expect.objectContaining({
-            settings: expect.objectContaining({ reduceAnimations: false }),
-          }),
-        ),
-      );
-      await waitFor(() =>
-        expect(document.documentElement).not.toHaveAttribute('data-reduced-motion'),
-      );
-    } finally {
-      window.matchMedia = originalMatchMedia;
-    }
+    render(App);
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const toggle = screen.getByRole('checkbox', { name: 'Reduce Animations' });
+    expect(toggle).toBeChecked();
+    await fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith(
+        'save_app_settings',
+        expect.objectContaining({
+          settings: expect.objectContaining({ reduceAnimations: false }),
+        }),
+      ),
+    );
+    await waitFor(() =>
+      expect(document.documentElement).not.toHaveAttribute('data-reduced-motion'),
+    );
   });
 
   it('honors the system motion preference even when bootstrap settings fail', async () => {
-    const originalMatchMedia = window.matchMedia;
-    window.matchMedia = vi.fn().mockReturnValue({
-      matches: true,
-      media: '(prefers-reduced-motion: reduce)',
-      onchange: null,
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    });
+    stubReducedMotion(true);
     mockInvoke((command: string) => {
       if (command === 'get_usage_state') return Promise.resolve(liveState);
       if (command === 'get_app_settings') return Promise.reject(new Error('settings unavailable'));
       return Promise.resolve();
     });
-    try {
-      render(App);
-      await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
-    } finally {
-      window.matchMedia = originalMatchMedia;
-    }
+    render(App);
+    await waitFor(() => expect(document.documentElement).toHaveAttribute('data-reduced-motion'));
   });
 
   it('suppresses the WebView context menu outside custom menu targets', async () => {
@@ -1695,8 +1540,8 @@ describe('Quotametro dashboard', () => {
   ] as const)(
     'resizes the $mode window from its keyboard handle',
     async ({ mode, edge, growKey, shrinkKey }) => {
-      const originalHeight = window.innerHeight;
-      Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
+      vi.stubGlobal('innerHeight', window.innerHeight);
+      stubTauriInternals();
       const defaultInvoke = required(mocks.invoke.getMockImplementation());
       let heightMode: PanelHeightMode = 'automatic';
       let height = 400;
@@ -1727,69 +1572,58 @@ describe('Quotametro dashboard', () => {
         return defaultInvoke(command, args);
       });
 
-      try {
-        render(App);
-        await screen.findByText('Plus');
-        await waitFor(() =>
-          expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
-            `panel-resize-dragger--${edge}`,
-          ),
-        );
-        const grip = screen.getByRole('separator', { name: 'Resize panel height' });
-        expect(grip).toHaveAttribute('tabindex', '0');
-        grip.focus();
-        await waitFor(() => expect(grip).toHaveAttribute('aria-valuemax', '550'));
-        expect(grip).toHaveAttribute('aria-valuemin', '240');
-        expect(grip).toHaveAttribute('aria-valuetext', '400 pixels');
+      render(App);
+      await screen.findByText('Plus');
+      await waitFor(() =>
+        expect(screen.getByRole('separator', { name: 'Resize panel height' })).toHaveClass(
+          `panel-resize-dragger--${edge}`,
+        ),
+      );
+      const grip = screen.getByRole('separator', { name: 'Resize panel height' });
+      expect(grip).toHaveAttribute('tabindex', '0');
+      grip.focus();
+      await waitFor(() => expect(grip).toHaveAttribute('aria-valuemax', '550'));
+      expect(grip).toHaveAttribute('aria-valuemin', '240');
+      expect(grip).toHaveAttribute('aria-valuetext', '400 pixels');
 
-        await fireEvent.keyDown(grip, { key: growKey });
-        await waitFor(() => expect(grip).toHaveAttribute('aria-valuetext', '424 pixels'));
-        await fireEvent.keyDown(grip, { key: shrinkKey });
-        await waitFor(() => expect(grip).toHaveAttribute('aria-valuetext', '400 pixels'));
+      await fireEvent.keyDown(grip, { key: growKey });
+      await waitFor(() => expect(grip).toHaveAttribute('aria-valuetext', '424 pixels'));
+      await fireEvent.keyDown(grip, { key: shrinkKey });
+      await waitFor(() => expect(grip).toHaveAttribute('aria-valuetext', '400 pixels'));
 
-        await fireEvent.keyDown(grip, { key: 'Enter' });
-        await waitFor(() =>
-          expect(mocks.invoke).toHaveBeenCalledWith('set_panel_height_automatic'),
-        );
-        expect(grip).toHaveFocus();
-        expect(screen.getByText('Plus')).toBeInTheDocument();
-        expect(mocks.startResizeDragging).not.toHaveBeenCalled();
-      } finally {
-        window.innerHeight = originalHeight;
-        delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-      }
+      await fireEvent.keyDown(grip, { key: 'Enter' });
+      await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('set_panel_height_automatic'));
+      expect(grip).toHaveFocus();
+      expect(screen.getByText('Plus')).toBeInTheDocument();
+      expect(mocks.startResizeDragging).not.toHaveBeenCalled();
     },
   );
 
   it('keeps native persistence active through synthetic pointer handoff events', async () => {
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      configurable: true,
-      value: {},
-    });
-    try {
-      render(App);
-      const grip = await screen.findByRole('separator', { name: 'Resize panel height' });
-      await waitFor(() => expect(grip).toHaveClass('panel-resize-dragger--bottom'));
+    stubTauriInternals();
+    render(App);
+    const grip = await screen.findByRole('separator', { name: 'Resize panel height' });
+    await waitFor(() => expect(grip).toHaveClass('panel-resize-dragger--bottom'));
 
-      await fireEvent.pointerDown(grip, { button: 0 });
-      expect(mocks.invoke).toHaveBeenCalledWith('begin_panel_resize');
-      await waitFor(() => expect(mocks.startResizeDragging).toHaveBeenCalledWith('South'));
-      await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('lock_panel_resize_axis'));
-      expect(mocks.invoke).not.toHaveBeenCalledWith('finish_panel_resize');
+    await fireEvent.pointerDown(grip, { button: 0 });
+    expect(mocks.invoke).toHaveBeenCalledWith('begin_panel_resize');
+    await waitFor(() => expect(mocks.startResizeDragging).toHaveBeenCalledWith('South'));
+    await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('lock_panel_resize_axis'));
+    const panelCommands = () =>
+      mocks.invoke.mock.calls
+        .map(([command]) => command as string)
+        .filter((command) => /panel_(height|resize)/.test(command));
+    await drainMicrotasks();
+    const beforeHandoff = panelCommands();
 
-      await fireEvent.pointerCancel(window);
-      await fireEvent.pointerUp(window);
-      expect(mocks.invoke).not.toHaveBeenCalledWith('finish_panel_resize');
-    } finally {
-      delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-    }
+    await fireEvent.pointerCancel(window);
+    await fireEvent.pointerUp(window);
+    await drainMicrotasks();
+    expect(panelCommands()).toEqual(beforeHandoff);
   });
 
   it('changes panel height mode from Settings Appearance and keeps grip double-click available', async () => {
-    Object.defineProperty(window, '__TAURI_INTERNALS__', {
-      configurable: true,
-      value: {},
-    });
+    stubTauriInternals();
     const defaultInvoke = required(mocks.invoke.getMockImplementation());
     let persistedHeightMode: PanelHeightMode = 'manual';
     mocks.invoke.mockImplementation((command: string, args?: InvokeArgs) => {
@@ -1804,48 +1638,44 @@ describe('Quotametro dashboard', () => {
       }
       return defaultInvoke(command, args);
     });
-    try {
-      render(App);
-      await screen.findByText('Plus');
-      await fireEvent.click(screen.getByLabelText('Open options'));
-      await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-      const windowMode = screen.getByRole('combobox', { name: 'Window Mode' });
-      await fireEvent.click(windowMode);
-      await fireEvent.click(screen.getByRole('option', { name: 'Floating Window' }));
-      await waitFor(() =>
-        expect(mocks.invoke).toHaveBeenCalledWith(
-          'save_app_settings',
-          expect.objectContaining({
-            settings: expect.objectContaining({ windowMode: 'floating' }),
-          }),
-        ),
-      );
+    render(App);
+    await screen.findByText('Plus');
+    await fireEvent.click(screen.getByLabelText('Open options'));
+    await fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const windowMode = screen.getByRole('combobox', { name: 'Window Mode' });
+    await fireEvent.click(windowMode);
+    await fireEvent.click(screen.getByRole('option', { name: 'Floating Window' }));
+    await waitFor(() =>
+      expect(mocks.invoke).toHaveBeenCalledWith(
+        'save_app_settings',
+        expect.objectContaining({
+          settings: expect.objectContaining({ windowMode: 'floating' }),
+        }),
+      ),
+    );
 
-      const heightMode = screen.getByRole('combobox', { name: 'Panel Height' });
-      await waitFor(() => expect(heightMode).toHaveTextContent('Manual'));
+    const heightMode = screen.getByRole('combobox', { name: 'Panel Height' });
+    await waitFor(() => expect(heightMode).toHaveTextContent('Manual'));
 
-      await fireEvent.click(heightMode);
-      await fireEvent.click(screen.getByRole('option', { name: 'Automatic' }));
-      expect(mocks.invoke).toHaveBeenCalledWith('set_panel_height_automatic');
-      await waitFor(() => expect(heightMode).toHaveTextContent('Automatic'));
+    await fireEvent.click(heightMode);
+    await fireEvent.click(screen.getByRole('option', { name: 'Automatic' }));
+    expect(mocks.invoke).toHaveBeenCalledWith('set_panel_height_automatic');
+    await waitFor(() => expect(heightMode).toHaveTextContent('Automatic'));
 
-      await fireEvent.click(heightMode);
-      await fireEvent.click(screen.getByRole('option', { name: 'Manual' }));
-      expect(mocks.invoke).toHaveBeenCalledWith('set_panel_height_manual');
-      await waitFor(() => expect(heightMode).toHaveTextContent('Manual'));
+    await fireEvent.click(heightMode);
+    await fireEvent.click(screen.getByRole('option', { name: 'Manual' }));
+    expect(mocks.invoke).toHaveBeenCalledWith('set_panel_height_manual');
+    await waitFor(() => expect(heightMode).toHaveTextContent('Manual'));
 
-      await fireEvent.click(screen.getByLabelText('Back'));
-      const grip = screen.getByRole('separator', { name: 'Resize panel height' });
-      await fireEvent.pointerDown(grip, { button: 0, detail: 1 });
-      await fireEvent.pointerDown(grip, { button: 0, detail: 2 });
-      await waitFor(() =>
-        expect(
-          mocks.invoke.mock.calls.filter(([command]) => command === 'set_panel_height_automatic'),
-        ).toHaveLength(2),
-      );
-    } finally {
-      delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-    }
+    await fireEvent.click(screen.getByLabelText('Back'));
+    const grip = screen.getByRole('separator', { name: 'Resize panel height' });
+    await fireEvent.pointerDown(grip, { button: 0, detail: 1 });
+    await fireEvent.pointerDown(grip, { button: 0, detail: 2 });
+    await waitFor(() =>
+      expect(
+        mocks.invoke.mock.calls.filter(([command]) => command === 'set_panel_height_automatic'),
+      ).toHaveLength(2),
+    );
   });
 
   it('opens and dismisses the About panel from Options', async () => {

@@ -19,6 +19,27 @@ vi.mock('./backend', () => ({
 
 import { createWindowController } from './windowController';
 
+function stubPageHeight(page: HTMLElement, height: () => number) {
+  page.getBoundingClientRect = () => ({ height: height() }) as DOMRect;
+}
+
+function controllerWith(overrides: Partial<Parameters<typeof createWindowController>[0]> = {}) {
+  return createWindowController({
+    screen: () => 'dashboard',
+    refreshing: () => false,
+    reordering: () => false,
+    automatic: () => true,
+    reducedMotion: () => true,
+    onError: vi.fn(),
+    ...overrides,
+  });
+}
+
+/** Runs every queued frame and timer, so a "not called" check cannot pass by being early. */
+async function runScheduledWork() {
+  await vi.advanceTimersByTimeAsync(1000);
+}
+
 describe('hybrid window controller', () => {
   beforeEach(() => {
     Object.defineProperty(window, '__TAURI_INTERNALS__', {
@@ -39,19 +60,7 @@ describe('hybrid window controller', () => {
     const header = required(document.querySelector<HTMLElement>('.screen-header'));
     const footer = required(document.querySelector<HTMLElement>('.footer'));
     const dragger = required(document.querySelector<HTMLElement>('.panel-resize-dragger'));
-    page.getBoundingClientRect = vi.fn(
-      () =>
-        ({
-          width: 292,
-          height: 300,
-          top: 0,
-          right: 292,
-          bottom: 300,
-          left: 0,
-          x: 0,
-          y: 0,
-        }) as DOMRect,
-    );
+    stubPageHeight(page, () => 300);
     Object.defineProperty(header, 'offsetHeight', { configurable: true, value: 40 });
     Object.defineProperty(footer, 'offsetHeight', { configurable: true, value: 60 });
     Object.defineProperty(dragger, 'offsetHeight', { configurable: true, value: 10 });
@@ -68,6 +77,7 @@ describe('hybrid window controller', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     document.body.innerHTML = '';
     delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
@@ -75,14 +85,7 @@ describe('hybrid window controller', () => {
   });
 
   it('lets an in-content morph drive automatic native fitting directly', async () => {
-    const controller = createWindowController({
-      screen: () => 'dashboard',
-      refreshing: () => false,
-      reordering: () => false,
-      automatic: () => true,
-      reducedMotion: () => false,
-      onError: vi.fn(),
-    });
+    const controller = controllerWith({ reducedMotion: () => false });
 
     controller.beginContentMorph();
     controller.scheduleFit();
@@ -94,47 +97,21 @@ describe('hybrid window controller', () => {
   });
 
   it('keeps measuring layout without resizing while the user owns the height', async () => {
-    const controller = createWindowController({
-      screen: () => 'dashboard',
-      refreshing: () => false,
-      reordering: () => false,
-      automatic: () => false,
-      reducedMotion: () => false,
-      onError: vi.fn(),
-    });
+    const controller = controllerWith({ automatic: () => false, reducedMotion: () => false });
 
+    vi.useFakeTimers();
     controller.scheduleFit();
+    await runScheduledWork();
 
-    await waitFor(() =>
-      expect(document.querySelector<HTMLElement>('.screen-stage')).toHaveStyle({ height: '300px' }),
-    );
+    expect(document.querySelector<HTMLElement>('.screen-stage')).toHaveStyle({ height: '300px' });
     expect(mocks.fitPanelToContent).not.toHaveBeenCalled();
     controller.dispose();
   });
 
   it('uses the monitor cap for oversized automatic content', async () => {
     const page = required(document.querySelector<HTMLElement>('.screen-page'));
-    page.getBoundingClientRect = vi.fn(
-      () =>
-        ({
-          width: 292,
-          height: 900,
-          top: 0,
-          right: 292,
-          bottom: 900,
-          left: 0,
-          x: 0,
-          y: 0,
-        }) as DOMRect,
-    );
-    const controller = createWindowController({
-      screen: () => 'dashboard',
-      refreshing: () => false,
-      reordering: () => false,
-      automatic: () => true,
-      reducedMotion: () => true,
-      onError: vi.fn(),
-    });
+    stubPageHeight(page, () => 900);
+    const controller = controllerWith();
 
     controller.scheduleFit();
 
@@ -146,27 +123,8 @@ describe('hybrid window controller', () => {
     let activeScreen: 'dashboard' | 'settings' = 'dashboard';
     const page = required(document.querySelector<HTMLElement>('.screen-page'));
     let renderedHeight = 300;
-    page.getBoundingClientRect = vi.fn(
-      () =>
-        ({
-          width: 292,
-          height: renderedHeight,
-          top: 0,
-          right: 292,
-          bottom: renderedHeight,
-          left: 0,
-          x: 0,
-          y: 0,
-        }) as DOMRect,
-    );
-    const controller = createWindowController({
-      screen: () => activeScreen,
-      refreshing: () => false,
-      reordering: () => false,
-      automatic: () => true,
-      reducedMotion: () => true,
-      onError: vi.fn(),
-    });
+    stubPageHeight(page, () => renderedHeight);
+    const controller = controllerWith({ screen: () => activeScreen });
 
     controller.scheduleFit();
     await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenLastCalledWith(430));
@@ -185,31 +143,12 @@ describe('hybrid window controller', () => {
     let activeScreen: 'dashboard' | 'settings' = 'dashboard';
     const page = required(document.querySelector<HTMLElement>('.screen-page'));
     let renderedHeight = 300;
-    page.getBoundingClientRect = vi.fn(
-      () =>
-        ({
-          width: 292,
-          height: renderedHeight,
-          top: 0,
-          right: 292,
-          bottom: renderedHeight,
-          left: 0,
-          x: 0,
-          y: 0,
-        }) as DOMRect,
-    );
+    stubPageHeight(page, () => renderedHeight);
     const chrome = document.createElement('header');
     chrome.className = 'floating-chrome';
     Object.defineProperty(chrome, 'offsetHeight', { configurable: true, value: 32 });
     required(document.querySelector('main')).prepend(chrome);
-    const controller = createWindowController({
-      screen: () => activeScreen,
-      refreshing: () => false,
-      reordering: () => false,
-      automatic: () => true,
-      reducedMotion: () => true,
-      onError: vi.fn(),
-    });
+    const controller = controllerWith({ screen: () => activeScreen });
 
     controller.scheduleFit();
     await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenLastCalledWith(462));
@@ -230,41 +169,31 @@ describe('hybrid window controller', () => {
 
   it('defers automatic fitting while refresh or reordering can move rows', async () => {
     let refreshing = true;
-    const controller = createWindowController({
-      screen: () => 'dashboard',
-      refreshing: () => refreshing,
-      reordering: () => false,
-      automatic: () => true,
-      reducedMotion: () => true,
-      onError: vi.fn(),
-    });
+    const controller = controllerWith({ refreshing: () => refreshing });
 
+    vi.useFakeTimers();
     controller.scheduleFit();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await runScheduledWork();
     expect(mocks.fitPanelToContent).not.toHaveBeenCalled();
 
     refreshing = false;
     controller.scheduleFit();
-    await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
+    await runScheduledWork();
+    expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430);
     controller.dispose();
   });
 
   it('snaps a just-shown panel to its content even while a refresh is running', async () => {
-    const controller = createWindowController({
-      screen: () => 'dashboard',
-      refreshing: () => true,
-      reordering: () => false,
-      automatic: () => true,
-      reducedMotion: () => false,
-      onError: vi.fn(),
-    });
+    const controller = controllerWith({ refreshing: () => true, reducedMotion: () => false });
 
+    vi.useFakeTimers();
     controller.snapFit();
-    await waitFor(() => expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430));
+    await runScheduledWork();
+    expect(mocks.fitPanelToContent).toHaveBeenCalledWith(430);
     expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(1);
 
     controller.scheduleFit();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await runScheduledWork();
     expect(mocks.fitPanelToContent).toHaveBeenCalledTimes(1);
     controller.dispose();
   });

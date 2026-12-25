@@ -5,6 +5,7 @@ import {
   providerCatalog as fixtureCatalog,
   liveState,
   settingsState,
+  upToDate,
 } from '../../src/test/appFixtures';
 
 let panelHeight = window.innerHeight;
@@ -167,14 +168,7 @@ mockIPC(
         case 'plugin:window|inner_size':
           return { width: 640, height: panelHeight };
         case 'check_for_updates':
-          return {
-            available: false,
-            currentVersion: '0.5.0',
-            version: null,
-            body: null,
-            installable: true,
-            releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-          };
+          return upToDate;
         default:
           throw new Error(`Unexpected Tauri IPC command: ${command}`);
       }

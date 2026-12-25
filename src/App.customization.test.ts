@@ -2,70 +2,25 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/sv
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.svelte';
 import type { SettingsViewState } from './lib/types';
-import { liveState, providerCatalog, settingsState } from './test/appFixtures';
+import { liveState, settingsState } from './test/appFixtures';
+import {
+  appCommands,
+  type InvokeArgs,
+  mockInvoke,
+  mocks,
+  resetTauriMocks,
+} from './test/tauriHarness';
 
-const mocks = vi.hoisted(() => ({
-  invoke: vi.fn(),
-  listen: vi.fn(),
-  currentMonitor: vi.fn(),
-}));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: mocks.listen }));
-vi.mock('@tauri-apps/api/window', () => ({
-  currentMonitor: mocks.currentMonitor,
-  getCurrentWindow: () => ({
-    scaleFactor: () => Promise.resolve(1),
-    innerSize: () => Promise.resolve({ width: 320, height: 600 }),
-  }),
-}));
-
-type InvokeArgs = { settings?: SettingsViewState['settings'] };
-type InvokeImplementation = (command: string, args?: InvokeArgs) => unknown;
-
-function mockInvoke(implementation: InvokeImplementation) {
-  mocks.invoke.mockImplementation((command: string, args?: InvokeArgs) => {
-    if (command === 'get_bootstrap_state') {
-      return Promise.all([
-        implementation('get_usage_state', args),
-        implementation('get_app_settings', args),
-      ]).then(([usage, settings]) => ({ usage, settings, catalog: providerCatalog }));
-    }
-    return implementation(command, args);
-  });
-}
+vi.mock('@tauri-apps/api/core', async () => (await import('./test/tauriHarness')).tauriCore);
+vi.mock('@tauri-apps/api/event', async () => (await import('./test/tauriHarness')).tauriEvent);
+vi.mock('@tauri-apps/api/window', async () => (await import('./test/tauriHarness')).tauriWindow);
 
 describe('Quotametro customization persistence and reorder', () => {
   beforeEach(() => {
-    mocks.currentMonitor.mockResolvedValue({
-      scaleFactor: 1,
-      workArea: { size: { width: 1280, height: 700 } },
-    });
-    mocks.listen.mockReset().mockResolvedValue(vi.fn());
-    mocks.invoke.mockReset();
+    resetTauriMocks();
     mockInvoke((command: string, args?: InvokeArgs) => {
-      if (
-        command === 'get_usage_state' ||
-        command === 'refresh_usage' ||
-        command === 'refresh_provider_usage'
-      )
-        return Promise.resolve(liveState);
-      if (command === 'get_app_settings') return Promise.resolve(settingsState);
-      if (command === 'save_app_settings')
-        return Promise.resolve({
-          ...settingsState,
-          settings: args?.settings ?? settingsState.settings,
-        });
       if (command === 'reset_customization') return Promise.resolve(settingsState);
-      if (command === 'check_for_updates')
-        return Promise.resolve({
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        });
-      return Promise.reject(new Error(`unexpected command ${command}`));
+      return appCommands(command, args);
     });
   });
   afterEach(cleanup);
@@ -81,7 +36,7 @@ describe('Quotametro customization persistence and reorder', () => {
     const dialog = screen.getByRole('alertdialog', { name: 'Reset All Customization?' });
     expect(dialog).toHaveTextContent('restores every provider');
     expect(browserConfirm).not.toHaveBeenCalled();
-    expect(mocks.invoke).not.toHaveBeenCalledWith('reset_customization');
+    expect(mocks.invoke).not.toHaveBeenCalledWith('reset_customization', expect.anything());
 
     await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());

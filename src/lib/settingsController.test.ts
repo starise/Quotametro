@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { settingsState } from '../test/appFixtures';
 import { required } from '../test/required';
 import { SettingsController } from './settingsController.svelte';
 import type { AppSettings, SettingsViewState } from './types';
@@ -16,39 +17,10 @@ function settingsView(
   accountRevision = 0,
 ): SettingsViewState {
   return {
+    ...settingsState,
     settingsRevision,
     accountRevision,
-    renamableProviderIds: [],
-    notificationPermission: 'prompt',
-    integrationError: null,
-    trayAvailable: true,
-    platformSummary: null,
-    settings: {
-      schemaVersion: 7,
-      providerNames: {},
-      providers: [],
-      knownProviderIds: [],
-      showTotalSpend: true,
-      theme,
-      density: 'default',
-      reduceAnimations: false,
-      windowMode: 'popup',
-      menuBarStyle: 'text',
-      usageDisplay: 'left',
-      resetDisplay: 'countdown',
-      timeFormat: 'system',
-      alwaysShowPacing: false,
-      launchAtLogin: false,
-      autoCheckUpdates: true,
-      dismissedUpdateVersion: null,
-      lastUpdateCheckAt: null,
-      globalShortcut: null,
-      logLevel: 'info',
-      notifications: { almostOut: false, cuttingItClose: false, willRunOut: false },
-      totalSpendMetric: 'cost',
-      totalSpendPeriod: 'today',
-      detectionNoticeDismissed: false,
-    },
+    settings: { ...settingsState.settings, providers: [], theme },
   };
 }
 

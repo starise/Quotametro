@@ -60,7 +60,7 @@
     if (!metric.pinned && provider.metrics.filter((item) => item.pinned).length >= 2) {
       showMessage('Up to 2 stars per provider', 'denied');
       if (!reducedMotion) {
-        button.animate?.(
+        button.animate(
           [
             { transform: 'translateX(0)' },
             { transform: 'translateX(5px)' },

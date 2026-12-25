@@ -4,19 +4,15 @@ import type {
   ProviderCatalog,
   ProviderViewState,
   SettingsViewState,
+  UpdateStatus,
   UsageViewState,
 } from '../lib/types';
 
-function quota(
-  id: string,
-  label: string,
-  sourceId: string,
-  sessionWindow = false,
-): MetricDefinition {
+function metric(id: string, label: string, source: MetricDefinition['source']): MetricDefinition {
   return {
     id,
     label,
-    source: { kind: 'quota', sourceId, sessionWindow },
+    source,
     pinnable: true,
     defaultEnabled: true,
     defaultSection: 'onDemand',
@@ -25,48 +21,18 @@ function quota(
   };
 }
 
-function usage(
-  id: string,
-  label: string,
-  period: 'today' | 'yesterday' | 'last30Days',
-): MetricDefinition {
-  return {
-    id,
-    label,
-    source: { kind: 'usage', period },
-    pinnable: true,
-    defaultEnabled: true,
-    defaultSection: 'onDemand',
-    defaultPinned: false,
-    tray: { shortLabel: label.slice(0, 1), suffix: null },
-  };
-}
-
-function trend(id: string): MetricDefinition {
-  return {
-    id,
-    label: 'Usage Trend',
-    source: { kind: 'trend' },
-    pinnable: false,
-    defaultEnabled: true,
-    defaultSection: 'alwaysVisible',
-    defaultPinned: false,
-    tray: null,
-  };
-}
-
-function value(id: string, label: string, sourceId: string): MetricDefinition {
-  return {
-    id,
-    label,
-    source: { kind: 'value', sourceId },
-    pinnable: true,
-    defaultEnabled: true,
-    defaultSection: 'onDemand',
-    defaultPinned: false,
-    tray: { shortLabel: label.slice(0, 1), suffix: null },
-  };
-}
+const quota = (id: string, label: string, sourceId: string, sessionWindow = false) =>
+  metric(id, label, { kind: 'quota', sourceId, sessionWindow });
+const usage = (id: string, label: string, period: 'today' | 'yesterday' | 'last30Days') =>
+  metric(id, label, { kind: 'usage', period });
+const value = (id: string, label: string, sourceId: string) =>
+  metric(id, label, { kind: 'value', sourceId });
+const trend = (id: string): MetricDefinition => ({
+  ...metric(id, 'Usage Trend', { kind: 'trend' }),
+  pinnable: false,
+  defaultSection: 'alwaysVisible',
+  tray: null,
+});
 
 export const providerCatalog: ProviderCatalog = {
   apiKeyProviderIds: ['openrouter'],
@@ -86,10 +52,11 @@ export const providerCatalog: ProviderCatalog = {
         quota('claude.weekly', 'Weekly', 'weekly'),
         quota('claude.sonnet', 'Sonnet', 'sonnet'),
         quota('claude.fable', 'Fable', 'fable'),
-        {
-          ...quota('claude.extra', 'Extra Usage', 'extra'),
-          source: { kind: 'quotaOrValue', sourceId: 'extra', sessionWindow: false },
-        },
+        metric('claude.extra', 'Extra Usage', {
+          kind: 'quotaOrValue',
+          sourceId: 'extra',
+          sessionWindow: false,
+        }),
         trend('claude.trend'),
         usage('claude.today', 'Today', 'today'),
         usage('claude.yesterday', 'Yesterday', 'yesterday'),
@@ -112,13 +79,9 @@ export const providerCatalog: ProviderCatalog = {
         quota('codex.spark', 'Spark', 'spark'),
         quota('codex.sparkWeekly', 'Spark Weekly', 'sparkWeekly'),
         trend('codex.trend'),
+        value('codex.credits', 'Extra Usage', 'credits'),
         {
-          ...quota('codex.credits', 'Extra Usage', 'credits'),
-          source: { kind: 'value', sourceId: 'credits' },
-        },
-        {
-          ...quota('codex.rateLimitResets', 'Rate Limit Resets', 'rateLimitResets'),
-          source: { kind: 'value', sourceId: 'rateLimitResets' },
+          ...value('codex.rateLimitResets', 'Rate Limit Resets', 'rateLimitResets'),
           tray: { shortLabel: 'R', suffix: 'resets' },
         },
         usage('codex.today', 'Today', 'today'),
@@ -403,4 +366,13 @@ export const settingsState: SettingsViewState = {
       },
     ],
   },
+};
+
+export const upToDate: UpdateStatus = {
+  available: false,
+  currentVersion: '0.1.0',
+  version: null,
+  body: null,
+  installable: true,
+  releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
 };

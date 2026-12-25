@@ -22,7 +22,12 @@ function quota(usedPercent: number, elapsedFraction = 0.5): QuotaWindow {
   };
 }
 
-function show(value: QuotaWindow, onToggleReset = vi.fn(), isSessionWindow = false) {
+function show(
+  value: QuotaWindow,
+  onToggleReset = vi.fn(),
+  isSessionWindow = false,
+  alwaysShowPacing = false,
+) {
   return {
     onToggleReset,
     ...render(QuotaMetric, {
@@ -31,26 +36,12 @@ function show(value: QuotaWindow, onToggleReset = vi.fn(), isSessionWindow = fal
       usageDisplay: 'left',
       resetDisplay: 'countdown',
       timeFormat: 'system',
-      alwaysShowPacing: false,
+      alwaysShowPacing,
       isSessionWindow,
       onToggleUsage: vi.fn(),
       onToggleReset,
     }),
   };
-}
-
-function showAlways(value: QuotaWindow) {
-  return render(QuotaMetric, {
-    quota: value,
-    now,
-    usageDisplay: 'left',
-    resetDisplay: 'countdown',
-    timeFormat: 'system',
-    alwaysShowPacing: true,
-    isSessionWindow: false,
-    onToggleUsage: vi.fn(),
-    onToggleReset: vi.fn(),
-  });
 }
 
 describe('quota pacing presentation', () => {
@@ -108,7 +99,7 @@ describe('quota pacing presentation', () => {
   });
 
   it('does not decorate unused non-session quotas as healthy pacing', () => {
-    const { container } = showAlways(quota(0));
+    const { container } = show(quota(0), vi.fn(), false, true);
     expect(screen.queryByText(/left at reset/)).not.toBeInTheDocument();
     expect(container.querySelector('.meter__pace')).not.toBeInTheDocument();
     expect(container.querySelector('.meter-shell')).not.toHaveAttribute('data-tooltip');

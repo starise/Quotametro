@@ -14,6 +14,7 @@ import type {
   UsageHistory,
   UsageViewState,
 } from '../../src/lib/types';
+import { settingsState, upToDate } from '../../src/test/appFixtures';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -202,37 +203,14 @@ const usage: UsageViewState = {
 };
 
 const settings: SettingsViewState = {
-  settingsRevision: 0,
-  accountRevision: 0,
+  ...settingsState,
   renamableProviderIds: [],
   notificationPermission: 'granted',
-  integrationError: null,
-  trayAvailable: true,
-  platformSummary: null,
   settings: {
-    schemaVersion: 7,
-    providerNames: {},
+    ...settingsState.settings,
     knownProviderIds: catalog.providers.map((entry) => entry.id),
-    showTotalSpend: true,
-    theme: 'system',
     density: 'compact',
-    reduceAnimations: false,
-    windowMode: 'popup',
-    menuBarStyle: 'text',
-    usageDisplay: 'left',
-    resetDisplay: 'countdown',
-    timeFormat: 'system',
-    alwaysShowPacing: false,
-    launchAtLogin: false,
-    autoCheckUpdates: true,
-    dismissedUpdateVersion: null,
-    lastUpdateCheckAt: null,
-    globalShortcut: null,
-    logLevel: 'info',
     notifications: { almostOut: true, cuttingItClose: true, willRunOut: true },
-    totalSpendMetric: 'cost',
-    totalSpendPeriod: 'today',
-    detectionNoticeDismissed: true,
     providers: catalog.providers.map((entry) => ({
       id: entry.id,
       enabled: true,
@@ -308,14 +286,7 @@ mockIPC(
       case 'plugin:window|scale_factor':
         return 1;
       case 'check_for_updates':
-        return {
-          available: false,
-          currentVersion: '0.1.0',
-          version: null,
-          body: null,
-          installable: true,
-          releaseUrl: 'https://github.com/starise/Quotametro/releases/latest',
-        };
+        return upToDate;
       default:
         return null;
     }

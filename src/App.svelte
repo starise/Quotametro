@@ -589,16 +589,15 @@
     window.addEventListener('focus', refreshWindowState);
 
     const popover = document.querySelector<HTMLElement>('.popover');
-    const resizeObserver =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(scheduleWindowFit);
+    const resizeObserver = new ResizeObserver(scheduleWindowFit);
     const observePanelParts = () => {
-      resizeObserver?.disconnect();
+      resizeObserver.disconnect();
       document
         .querySelectorAll<HTMLElement>(
           '.floating-chrome, .screen-page, .screen-header, .footer, .notice',
         )
         .forEach((element) => {
-          resizeObserver?.observe(element);
+          resizeObserver.observe(element);
         });
       scheduleWindowFit();
     };
@@ -692,7 +691,7 @@
       window.removeEventListener('focus', refreshWindowState);
       document.documentElement.removeAttribute('data-reduced-motion');
       mutationObserver.disconnect();
-      resizeObserver?.disconnect();
+      resizeObserver.disconnect();
       listeners.dispose();
     };
   });

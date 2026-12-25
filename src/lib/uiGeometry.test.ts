@@ -36,6 +36,8 @@ describe('popover geometry contract', () => {
     expect(baseCss).toContain('@layer base');
     expect(layoutCss).toContain('@layer shared');
     expect(componentCss).toContain('@layer shared');
+    // An empty discovery would pass the negative check below.
+    expect(coLocatedComponentCss).not.toBe('');
     expect(coLocatedComponentCss).not.toContain('@layer shared');
   });
 });
