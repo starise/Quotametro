@@ -1,40 +1,21 @@
-mod auth;
 mod cli;
-mod client;
-mod discovery;
 mod local_usage;
 mod mapper;
 
-use std::{path::PathBuf, sync::Arc};
+use std::{fs, io::ErrorKind, path::Path, sync::Arc};
 
-use chrono::Utc;
-use serde_json::{json, Value};
+use chrono::{DateTime, Utc};
 use thiserror::Error;
 
 use crate::models::{
-    MetricDefinition, MetricSection, ProviderDefinition, ProviderSnapshot, QuotaWindow,
-    UsageHistory, UsagePeriodSelection,
+    MetricDefinition, MetricSection, ProviderDefinition, ProviderErrorKind, ProviderNotice,
+    ProviderNoticeTone, ProviderSnapshot, QuotaWindow, UsageHistory, UsagePeriodSelection,
 };
 use crate::{
-    pricing::PricingStore,
-    providers::{log_usage::scan_or_cached_usage, CacheIdentity},
+    pricing::{ModelPricing, PricingStore},
+    providers::{log_usage::scan_or_cached_usage, CacheIdentity, ProviderError},
     storage::Storage,
 };
-
-use self::{
-    auth::{load_token, AccessTokenCache},
-    client::{AntigravityClient, CloudOutcome, CloudUserAgent, RefreshOutcome},
-    discovery::discover,
-    mapper::{
-        build_legacy_quotas, parse_cloud_models, parse_command_model_configs, parse_plan,
-        parse_quota_buckets, parse_quota_summary, parse_user_status,
-    },
-};
-
-const QUOTA_SUMMARY_PATH: &str = "/v1internal:retrieveUserQuotaSummary";
-const FETCH_MODELS_PATH: &str = "/v1internal:fetchAvailableModels";
-const LOAD_CODE_ASSIST_PATH: &str = "/v1internal:loadCodeAssist";
-const RETRIEVE_QUOTA_PATH: &str = "/v1internal:retrieveUserQuota";
 
 pub(crate) fn definition() -> ProviderDefinition {
     ProviderDefinition {
@@ -123,344 +104,92 @@ pub(crate) fn definition() -> ProviderDefinition {
 
 #[derive(Debug, Error)]
 pub enum AntigravityError {
-    #[error("Start Antigravity or run `agy` and try again.")]
-    NotSignedIn,
-    #[error("Antigravity sign-in expired. Open Antigravity or run `agy` to refresh.")]
-    AuthExpired,
-    #[error("Google denied access to Antigravity quotas from Quotametro. Run `/usage` in `agy` to view your limits.")]
-    QuotaAccessDenied,
-    #[error("Antigravity credentials could not be read from secure storage.")]
-    CredentialStoreUnreadable,
-    #[error("Antigravity credentials are invalid. Sign in again in Antigravity or `agy`.")]
-    InvalidCredentialData,
-    #[error("Antigravity usage is temporarily unavailable. Try again shortly.")]
+    #[error(
+        "Antigravity quotas could not be read. Check that `agy` is signed in, then try again."
+    )]
     Unavailable,
 }
 
 pub struct AntigravityProvider {
-    client: AntigravityClient,
-    access_token_cache: AccessTokenCache,
     storage: Arc<Storage>,
     pricing: Arc<PricingStore>,
 }
 
 impl AntigravityProvider {
     pub fn new(
-        cache_path: PathBuf,
+        legacy_token_cache: &Path,
         storage: Arc<Storage>,
         pricing: Arc<PricingStore>,
-    ) -> Result<Self, AntigravityError> {
-        Ok(Self {
-            client: AntigravityClient::new()?,
-            access_token_cache: AccessTokenCache::new(cache_path),
-            storage,
-            pricing,
-        })
+    ) -> Self {
+        remove_legacy_token_cache(legacy_token_cache);
+        Self { storage, pricing }
     }
 
-    fn refresh_inner(&self) -> Result<ProviderSnapshot, AntigravityError> {
-        if let Some(server) = discover() {
-            if let Some(summary) = self
-                .client
-                .call_language_server(&server, "RetrieveUserQuotaSummary")
-            {
-                if let Some(quotas) =
-                    parse_quota_summary(&summary).filter(|quotas| !quotas.is_empty())
-                {
-                    let plan = self
-                        .client
-                        .call_language_server(&server, "GetUserStatus")
-                        .as_ref()
-                        .and_then(parse_plan);
-                    return Ok(snapshot(plan, quotas));
-                }
-            }
-
-            if let Some(status) = self.client.call_language_server(&server, "GetUserStatus") {
-                if let Some((plan, configs)) = parse_user_status(&status) {
-                    let quotas = build_legacy_quotas(configs);
-                    if !quotas.is_empty() {
-                        return Ok(snapshot(plan, quotas));
-                    }
-                }
-                if let Some(configs) = self
-                    .client
-                    .call_language_server(&server, "GetCommandModelConfigs")
-                    .as_ref()
-                    .and_then(parse_command_model_configs)
-                {
-                    let quotas = build_legacy_quotas(configs);
-                    if !quotas.is_empty() {
-                        return Ok(snapshot(None, quotas));
-                    }
-                }
-            }
-        }
-
-        self.refresh_from_cli_or_credentials(cli::fetch_quotas(), load_token)
-    }
-
-    fn refresh_from_cli_or_credentials(
+    fn refresh_with(
         &self,
         cli_result: Option<Result<Vec<QuotaWindow>, AntigravityError>>,
-        read_token: impl FnOnce() -> Result<Option<auth::AntigravityToken>, AntigravityError>,
-    ) -> Result<ProviderSnapshot, AntigravityError> {
-        let cli_error = match cli_result {
-            Some(Ok(quotas)) => return Ok(snapshot(None, quotas)),
-            Some(Err(error)) => Some(error),
-            None => None,
+        scan: impl FnOnce(
+            DateTime<Utc>,
+            &ModelPricing,
+            &mut Vec<String>,
+        ) -> Result<UsageHistory, local_usage::Unavailable>,
+    ) -> Result<ProviderSnapshot, ProviderError> {
+        // A missing CLI is not an error, so that local usage history still shows.
+        let (quotas, notices) = match cli_result {
+            Some(Ok(quotas)) => (quotas, Vec::new()),
+            Some(Err(error)) => {
+                return Err(ProviderError::from_display(
+                    ProviderErrorKind::Network,
+                    error,
+                ))
+            }
+            None => (Vec::new(), vec![cli_required_notice()]),
         };
-        let keychain = match read_token()? {
-            Some(token) => token,
-            None => {
-                self.access_token_cache.discard();
-                return Err(cli_error.unwrap_or(AntigravityError::NotSignedIn));
-            }
+        let mut snapshot = ProviderSnapshot {
+            provider_id: "antigravity".into(),
+            plan: None,
+            quotas,
+            value_metrics: Vec::new(),
+            status_metrics: Vec::new(),
+            notices,
+            usage: UsageHistory::default(),
+            warnings: Vec::new(),
+            refreshed_at: Utc::now(),
         };
-        let now = Utc::now();
-        let cached = self
-            .access_token_cache
-            .load(keychain.refresh_token.as_deref(), now);
-        let (access_tokens, access_is_expired) = access_token_candidates(&keychain, cached, now);
-
-        let mut saw_auth_failure = access_is_expired;
-        let mut saw_unavailable = false;
-        for access_token in &access_tokens {
-            match self.fetch_remote(access_token) {
-                Ok(snapshot) => return Ok(snapshot),
-                Err(AntigravityError::AuthExpired) => saw_auth_failure = true,
-                Err(AntigravityError::Unavailable) => saw_unavailable = true,
-                Err(error) => return Err(error),
-            }
-        }
-
-        let refresh_token = keychain
-            .refresh_token
-            .as_deref()
-            .map(str::trim)
-            .filter(|token| !token.is_empty());
-        if let Some(refresh_token) = refresh_token.filter(|_| {
-            should_refresh_access_token(saw_auth_failure, !access_tokens.is_empty(), true)
-        }) {
-            match self.client.refresh_google_token(refresh_token) {
-                RefreshOutcome::Refreshed {
-                    access_token,
-                    expires_in_seconds,
-                } => {
-                    crate::app_info!("auth:antigravity", "token refresh succeeded");
-                    self.access_token_cache.store(
-                        &access_token,
-                        expires_in_seconds,
-                        Some(refresh_token),
-                        Utc::now(),
-                    );
-                    return match self.fetch_remote(&access_token) {
-                        Err(AntigravityError::AuthExpired) => {
-                            self.access_token_cache.discard();
-                            Err(AntigravityError::AuthExpired)
-                        }
-                        result => result,
-                    };
-                }
-                RefreshOutcome::AuthFailed => {
-                    self.access_token_cache.discard();
-                    return Err(AntigravityError::AuthExpired);
-                }
-                RefreshOutcome::Unavailable => return Err(AntigravityError::Unavailable),
-            }
-        }
-        Err(credential_failure(
-            saw_auth_failure,
-            saw_unavailable,
-            !access_tokens.is_empty(),
-        ))
+        let pricing = self.pricing.current();
+        let mut scan_warnings = Vec::new();
+        snapshot.usage = scan_or_cached_usage(
+            &self.storage,
+            "antigravity",
+            CacheIdentity::Unscoped,
+            "Antigravity",
+            || scan(snapshot.refreshed_at, &pricing, &mut scan_warnings),
+            &mut snapshot.warnings,
+        );
+        snapshot.warnings.extend(scan_warnings);
+        Ok(snapshot)
     }
+}
 
-    fn fetch_remote(&self, token: &str) -> Result<ProviderSnapshot, AntigravityError> {
-        match self.client.cloud_code(
-            QUOTA_SUMMARY_PATH,
-            token,
-            json!({}),
-            CloudUserAgent::Antigravity,
-        ) {
-            CloudOutcome::Ok(value) => {
-                if let Some(quotas) = parse_quota_summary(&value) {
-                    return Ok(snapshot(self.load_remote_plan(token), quotas));
-                }
-            }
-            CloudOutcome::AuthFailed => return Err(AntigravityError::AuthExpired),
-            CloudOutcome::QuotaAccessDenied => return Err(AntigravityError::QuotaAccessDenied),
-            CloudOutcome::Unavailable => {}
-        }
-
-        match self.client.cloud_code(
-            FETCH_MODELS_PATH,
-            token,
-            json!({}),
-            CloudUserAgent::Antigravity,
-        ) {
-            CloudOutcome::Ok(value) => {
-                let quotas = build_legacy_quotas(parse_cloud_models(&value));
-                if !quotas.is_empty() {
-                    return Ok(snapshot(self.load_remote_plan(token), quotas));
-                }
-            }
-            CloudOutcome::AuthFailed => return Err(AntigravityError::AuthExpired),
-            CloudOutcome::QuotaAccessDenied => return Err(AntigravityError::QuotaAccessDenied),
-            CloudOutcome::Unavailable => {}
-        }
-
-        let (plan, project) = match self.client.cloud_code(
-            LOAD_CODE_ASSIST_PATH,
-            token,
-            json!({}),
-            CloudUserAgent::Agy,
-        ) {
-            CloudOutcome::Ok(value) => (
-                remote_plan(&value),
-                value
-                    .get("cloudaicompanionProject")
-                    .and_then(Value::as_str)
-                    .filter(|value| !value.trim().is_empty())
-                    .map(str::to_owned),
-            ),
-            CloudOutcome::AuthFailed => return Err(AntigravityError::AuthExpired),
-            CloudOutcome::QuotaAccessDenied => return Err(AntigravityError::QuotaAccessDenied),
-            CloudOutcome::Unavailable => (None, None),
-        };
-
-        let body = project
-            .as_ref()
-            .map(|project| json!({"project": project}))
-            .unwrap_or_else(|| json!({}));
-        let mut quota =
-            self.client
-                .cloud_code(RETRIEVE_QUOTA_PATH, token, body, CloudUserAgent::Agy);
-        if matches!(quota, CloudOutcome::Unavailable) && project.is_some() {
-            quota =
-                self.client
-                    .cloud_code(RETRIEVE_QUOTA_PATH, token, json!({}), CloudUserAgent::Agy);
-        }
-        match quota {
-            CloudOutcome::Ok(value) => {
-                let quotas = build_legacy_quotas(parse_quota_buckets(&value));
-                if !quotas.is_empty() {
-                    return Ok(snapshot(plan, quotas));
-                }
-            }
-            CloudOutcome::AuthFailed => return Err(AntigravityError::AuthExpired),
-            CloudOutcome::QuotaAccessDenied => return Err(AntigravityError::QuotaAccessDenied),
-            CloudOutcome::Unavailable => {}
-        }
-        Err(AntigravityError::Unavailable)
-    }
-
-    fn load_remote_plan(&self, token: &str) -> Option<String> {
-        match self
-            .client
-            .cloud_code(LOAD_CODE_ASSIST_PATH, token, json!({}), CloudUserAgent::Agy)
-        {
-            CloudOutcome::Ok(value) => remote_plan(&value),
-            _ => None,
+/// Earlier releases cached a Google access token in this file.
+fn remove_legacy_token_cache(path: &Path) {
+    if let Err(error) = fs::remove_file(path) {
+        if error.kind() != ErrorKind::NotFound {
+            crate::app_warn!(
+                "auth:antigravity",
+                "the old access token cache could not be deleted"
+            );
         }
     }
 }
 
-fn access_token_candidates(
-    source: &auth::AntigravityToken,
-    cached: Option<String>,
-    now: chrono::DateTime<Utc>,
-) -> (Vec<String>, bool) {
-    let access_is_expired = source.access_token.as_ref().is_some_and(|_| {
-        source
-            .expiry
-            .is_some_and(|expiry| expiry <= now + chrono::Duration::seconds(60))
-    });
-    let mut candidates = Vec::new();
-    if !access_is_expired {
-        if let Some(access_token) = source
-            .access_token
-            .as_deref()
-            .map(str::trim)
-            .filter(|token| !token.is_empty())
-        {
-            candidates.push(access_token.to_owned());
-        }
+fn cli_required_notice() -> ProviderNotice {
+    ProviderNotice {
+        id: "cliRequired".into(),
+        title: "Quotas need the Antigravity CLI".into(),
+        message: "Install or update `agy` to 1.1.11 or later, then refresh.".into(),
+        tone: ProviderNoticeTone::Warning,
     }
-    if let Some(cached) = cached.filter(|token| !token.trim().is_empty()) {
-        if !candidates.iter().any(|token| token == &cached) {
-            candidates.push(cached);
-        }
-    }
-    (candidates, access_is_expired)
-}
-
-fn should_refresh_access_token(
-    saw_auth_failure: bool,
-    has_access_candidate: bool,
-    has_refresh_token: bool,
-) -> bool {
-    has_refresh_token && (saw_auth_failure || !has_access_candidate)
-}
-
-fn credential_failure(
-    saw_auth_failure: bool,
-    saw_unavailable: bool,
-    tried_access_token: bool,
-) -> AntigravityError {
-    if saw_auth_failure {
-        AntigravityError::AuthExpired
-    } else if saw_unavailable || tried_access_token {
-        AntigravityError::Unavailable
-    } else {
-        AntigravityError::NotSignedIn
-    }
-}
-
-fn remote_plan(value: &Value) -> Option<String> {
-    let tier = match value.pointer("/paidTier/id").and_then(Value::as_str) {
-        Some("g1-pro-tier") => Some("Pro"),
-        Some("g1-ultra-tier") => Some("Ultra"),
-        Some("g1-ultra-lite-tier") => Some("Ultra Lite"),
-        _ => None,
-    };
-    if let Some(tier) = tier {
-        return Some(tier.into());
-    }
-    let raw = value
-        .pointer("/paidTier/name")
-        .or_else(|| value.pointer("/currentTier/name"))
-        .and_then(Value::as_str)?;
-    for tier in ["Ultra", "Pro", "Free"] {
-        if raw
-            .to_ascii_lowercase()
-            .contains(&tier.to_ascii_lowercase())
-        {
-            return Some(tier.into());
-        }
-    }
-    Some(raw.into())
-}
-
-fn snapshot(plan: Option<String>, quotas: Vec<crate::models::QuotaWindow>) -> ProviderSnapshot {
-    ProviderSnapshot {
-        provider_id: "antigravity".into(),
-        plan,
-        quotas,
-        value_metrics: Vec::new(),
-        status_metrics: Vec::new(),
-        notices: Vec::new(),
-        usage: UsageHistory::default(),
-        warnings: Vec::new(),
-        refreshed_at: Utc::now(),
-    }
-}
-
-fn has_refresh_source(
-    has_credentials: bool,
-    local_server_available: impl FnOnce() -> bool,
-) -> bool {
-    has_credentials || local_server_available()
 }
 
 impl crate::providers::UsageProvider for AntigravityProvider {
@@ -469,164 +198,104 @@ impl crate::providers::UsageProvider for AntigravityProvider {
     }
 
     fn has_local_credentials(&self) -> bool {
-        has_refresh_source(auth::has_local_credentials(), || discover().is_some())
+        cli::find_binary().is_some() || local_usage::has_conversations()
     }
 
-    fn refresh(&self) -> Result<ProviderSnapshot, crate::providers::ProviderError> {
-        let mut snapshot = self.refresh_inner().map_err(|error| {
-            use crate::models::ProviderErrorKind as Kind;
-
-            let kind = match error {
-                AntigravityError::NotSignedIn
-                | AntigravityError::AuthExpired
-                | AntigravityError::InvalidCredentialData => Kind::Authentication,
-                AntigravityError::QuotaAccessDenied => Kind::Permission,
-                AntigravityError::CredentialStoreUnreadable => Kind::CredentialStorage,
-                AntigravityError::Unavailable => Kind::Network,
-            };
-            crate::providers::ProviderError::from_display(kind, error)
-        })?;
-        let pricing = self.pricing.current();
-        let mut scan_warnings = Vec::new();
-        snapshot.usage = scan_or_cached_usage(
-            &self.storage,
-            "antigravity",
-            CacheIdentity::Unscoped,
-            "Antigravity",
-            || local_usage::scan(snapshot.refreshed_at, &pricing, &mut scan_warnings),
-            &mut snapshot.warnings,
-        );
-        snapshot.warnings.extend(scan_warnings);
-        Ok(snapshot)
+    fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
+        self.refresh_with(cli::fetch_quotas(), local_usage::scan)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use std::{cell::Cell, path::Path, sync::Arc};
+    use std::{fs, path::Path, sync::Arc};
 
-    use chrono::{Duration, TimeZone, Utc};
+    use serde_json::json;
 
-    use crate::{pricing::PricingStore, storage::Storage};
-
-    use super::{
-        access_token_candidates, auth::AntigravityToken, credential_failure, has_refresh_source,
-        remote_plan, should_refresh_access_token, AntigravityError, AntigravityProvider,
+    use crate::{
+        models::{ProviderErrorKind, UsageHistory, UsagePeriod},
+        pricing::PricingStore,
+        storage::Storage,
     };
 
-    pub(super) fn provider_at(directory: &Path) -> AntigravityProvider {
+    use super::{mapper::parse_quota_summary, AntigravityError, AntigravityProvider};
+
+    fn provider_at(directory: &Path) -> AntigravityProvider {
         AntigravityProvider::new(
-            directory.join("token.json"),
+            &directory.join("auth.json"),
             Arc::new(Storage::open(&directory.join("quotametro.db")).unwrap()),
             Arc::new(PricingStore::new(directory.join("pricing")).unwrap()),
         )
-        .unwrap()
+    }
+
+    fn history() -> UsageHistory {
+        UsageHistory {
+            today: Some(UsagePeriod {
+                tokens: 42,
+                estimated_cost_usd: None,
+                cost_estimated: true,
+                estimate_complete: false,
+                model_breakdown: None,
+                unknown_models: Vec::new(),
+            }),
+            ..UsageHistory::default()
+        }
     }
 
     #[test]
-    fn failed_cli_report_leaves_credential_fallback_available() {
+    fn refresh_takes_its_quotas_from_the_cli_report() {
         let directory = tempfile::tempdir().unwrap();
-        let provider = provider_at(directory.path());
+        let quotas = parse_quota_summary(&json!({"groups": [{"buckets": [
+            {"id": "gemini-weekly", "remaining_fraction": 0.5}
+        ]}]}))
+        .unwrap();
 
-        let result = provider
-            .refresh_from_cli_or_credentials(Some(Err(AntigravityError::Unavailable)), || {
-                Err(AntigravityError::CredentialStoreUnreadable)
-            });
+        let snapshot = provider_at(directory.path())
+            .refresh_with(Some(Ok(quotas.clone())), |_, _, _| Ok(history()))
+            .unwrap();
 
-        assert!(matches!(
-            result,
-            Err(AntigravityError::CredentialStoreUnreadable)
-        ));
+        assert_eq!(snapshot.quotas, quotas);
+        assert!(snapshot.notices.is_empty());
+        assert_eq!(snapshot.usage, history());
     }
 
     #[test]
-    fn keychain_access_token_precedes_a_distinct_cached_token() {
-        let now = Utc.with_ymd_and_hms(2026, 7, 18, 12, 0, 0).unwrap();
-        let source = AntigravityToken {
-            access_token: Some("keychain-access".into()),
-            refresh_token: Some("refresh".into()),
-            expiry: Some(now + Duration::hours(1)),
-        };
+    fn a_missing_cli_shows_a_notice_and_keeps_token_history() {
+        let directory = tempfile::tempdir().unwrap();
 
-        let (candidates, expired) =
-            access_token_candidates(&source, Some("cached-access".into()), now);
-        assert_eq!(candidates, ["keychain-access", "cached-access"]);
-        assert!(!expired);
+        let snapshot = provider_at(directory.path())
+            .refresh_with(None, |_, _, _| Ok(history()))
+            .unwrap();
 
-        let (deduplicated, _) =
-            access_token_candidates(&source, Some("keychain-access".into()), now);
-        assert_eq!(deduplicated, ["keychain-access"]);
+        assert!(snapshot.quotas.is_empty());
+        assert_eq!(snapshot.notices.len(), 1);
+        assert!(snapshot.notices[0].message.contains("1.1.11"));
+        assert_eq!(snapshot.usage, history());
     }
 
     #[test]
-    fn expiring_keychain_tokens_are_skipped_but_count_as_auth_evidence() {
-        let now = Utc.with_ymd_and_hms(2026, 7, 18, 12, 0, 0).unwrap();
-        let source = AntigravityToken {
-            access_token: Some("expiring".into()),
-            refresh_token: Some("refresh".into()),
-            expiry: Some(now + Duration::seconds(30)),
-        };
+    fn a_failed_cli_report_is_an_error() {
+        let directory = tempfile::tempdir().unwrap();
 
-        let (candidates, expired) = access_token_candidates(&source, None, now);
-        assert!(candidates.is_empty());
-        assert!(expired);
+        let error = provider_at(directory.path())
+            .refresh_with(Some(Err(AntigravityError::Unavailable)), |_, _, _| {
+                Ok(history())
+            })
+            .unwrap_err();
+
+        assert_eq!(error.kind(), ProviderErrorKind::Network);
     }
 
     #[test]
-    fn refresh_and_terminal_error_decisions_preserve_auth_network_distinction() {
-        assert!(!should_refresh_access_token(false, true, true));
-        assert!(should_refresh_access_token(true, true, true));
-        assert!(should_refresh_access_token(false, false, true));
-        assert!(!should_refresh_access_token(true, true, false));
+    fn startup_deletes_the_old_access_token_cache() {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = directory.path().join("auth.json");
+        fs::write(&cache, br#"{"accessToken":"old"}"#).unwrap();
 
-        assert!(matches!(
-            credential_failure(true, false, true),
-            AntigravityError::AuthExpired
-        ));
-        assert!(matches!(
-            credential_failure(false, true, true),
-            AntigravityError::Unavailable
-        ));
-        assert!(matches!(
-            credential_failure(false, false, false),
-            AntigravityError::NotSignedIn
-        ));
-    }
+        provider_at(directory.path());
+        assert!(!cache.exists());
 
-    #[test]
-    fn running_language_server_is_a_refresh_source_without_credentials() {
-        assert!(has_refresh_source(false, || true));
-        assert!(!has_refresh_source(false, || false));
-    }
-
-    #[test]
-    fn credentials_skip_language_server_discovery() {
-        let discovery_called = Cell::new(false);
-
-        assert!(has_refresh_source(true, || {
-            discovery_called.set(true);
-            false
-        }));
-        assert!(!discovery_called.get());
-    }
-
-    #[test]
-    fn paid_tier_id_distinguishes_ultra_lite_from_ultra() {
-        let plan = |id: &str, name: &str| {
-            remote_plan(&serde_json::json!({"paidTier": {"id": id, "name": name}}))
-        };
-        assert_eq!(
-            plan("g1-ultra-lite-tier", "Google AI Ultra Lite").as_deref(),
-            Some("Ultra Lite")
-        );
-        assert_eq!(
-            plan("g1-ultra-tier", "Google AI Ultra").as_deref(),
-            Some("Ultra")
-        );
-        assert_eq!(plan("g1-pro-tier", "Google AI Pro").as_deref(), Some("Pro"));
-        assert_eq!(
-            plan("unknown-tier", "Google AI Ultra").as_deref(),
-            Some("Ultra")
-        );
+        // Later launches find nothing to delete.
+        provider_at(directory.path());
     }
 }

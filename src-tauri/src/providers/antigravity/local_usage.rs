@@ -18,6 +18,21 @@ use crate::{
 pub(super) const SOURCE_NOTE: &str = "From your Antigravity conversation databases (estimated)";
 const MAX_BLOB_BYTES: i64 = 4 * 1024 * 1024;
 const UNKNOWN_MODEL: &str = "Unknown Antigravity model";
+const STORES: [&str; 3] = ["antigravity-cli", "antigravity", "antigravity-ide"];
+
+pub(super) fn has_conversations() -> bool {
+    crate::provider_environment::home_directory()
+        .is_some_and(|home| has_databases(&home.join(".gemini")))
+}
+
+fn has_databases(root: &Path) -> bool {
+    STORES
+        .iter()
+        .filter_map(|store| fs::read_dir(root.join(store).join("conversations")).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .any(|entry| entry.path().extension().is_some_and(|ext| ext == "db"))
+}
 
 pub(super) fn scan(
     now: DateTime<Utc>,
@@ -44,7 +59,7 @@ fn scan_stores(
     let mut accumulator = DailyUsageAccumulator::default();
     let mut seen = HashMap::<String, HashSet<i64>>::new();
     let mut incompatible = false;
-    for store in ["antigravity-cli", "antigravity", "antigravity-ide"] {
+    for store in STORES {
         let entries = match fs::read_dir(root.join(store).join("conversations")) {
             Ok(entries) => entries,
             Err(error) if error.kind() == ErrorKind::NotFound => continue,

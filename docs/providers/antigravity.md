@@ -22,14 +22,17 @@ recorded tokens would cost at the model's API rates; they are not what Antigravi
 
 ## Sign-in and local data
 
-Sign in through Antigravity or run `agy`. No API key is required. Quotametro reads the quota from
-the first source that answers:
+Sign in with `agy`. No API key is required. Quotas have a single source: the `/usage` report of
+the signed-in CLI, run headless. This requires `agy` 1.1.11 or later and works with the Antigravity
+app closed. Quotametro searches `PATH` and, on macOS and Linux, `~/.local/bin`,
+`/opt/homebrew/bin` and `/usr/local/bin`. Without a supported `agy` the card asks you to install
+or update it and still shows token history.
 
-1. A running Antigravity language server.
-2. The `/usage` report of the signed-in CLI. This requires `agy` 1.1.11 or later on `PATH` and works
-   with the CLI closed.
-3. The Antigravity sign-in kept in the operating system's credential store. Quotametro renews the
-   short-lived access token itself and never changes the stored sign-in.
+Earlier releases could also ask a running Antigravity language server, or reuse the Antigravity
+sign-in from the operating system's credential store to call Google's internal endpoints. Both were
+removed: the [Antigravity terms](https://antigravity.google/terms) prohibit third-party software
+from using its OAuth credentials, and the CLI is the supported interface. Quotametro never reads or
+sends Antigravity credentials, and deletes the access token cache those releases wrote.
 
 Usage history comes from the SQLite conversation databases under
 `~/.gemini/antigravity-cli/conversations/`. Quotametro also reads compatible databases under
@@ -39,12 +42,9 @@ history. Databases or records in an unsupported format are skipped with a warnin
 
 ## Troubleshooting
 
-- **Not signed in** — open Antigravity or run `agy`, complete sign-in, then refresh Quotametro.
-- **Sign-in expired** — authenticate again in Antigravity or with `agy`.
-- **Google denied access** — the account cannot share its quotas with Quotametro. Run `/usage` in
-  `agy` to view your limits.
-- **Credentials could not be read** — reopen Antigravity so its stored sign-in can be restored.
-- **Credentials are invalid** — sign in again in Antigravity or `agy`.
-- **Usage temporarily unavailable** — wait briefly and refresh again.
+- **Quotas need the Antigravity CLI** — install `agy`, or update it to 1.1.11 or later, then
+  refresh.
+- **Quotas could not be read** — run `agy`, complete sign-in, check that `/usage` works there,
+  then refresh.
 - **No usage history** — use the Antigravity CLI; app and IDE conversations in the older `.pb`
   format are not counted.
