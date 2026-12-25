@@ -8,7 +8,6 @@ use std::{
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use walkdir::WalkDir;
 
 use crate::provider_environment::{expand_home, home_directory};
 use crate::{
@@ -20,7 +19,7 @@ use crate::{
 use super::CodexError;
 use crate::providers::{
     daily_usage::DailyUsageAccumulator,
-    log_usage::{load_or_parse_log, parse_log_timestamp, LogCacheError, LogWindow},
+    log_usage::{jsonl_files, parse_log_timestamp, scan_logs, LogCacheError, LogWindow},
     pi_usage,
 };
 
@@ -54,7 +53,7 @@ pub fn scan_local_usage(
     let events = scan_codex_events(storage, &homes, since_date)?;
 
     let mut accumulator = DailyUsageAccumulator::default();
-    aggregate_into(events, now, pricing, &mut accumulator);
+    aggregate_into(events, pricing, &mut accumulator);
     let includes_pi = match pi_usage::scan_into(storage, now, pricing, "codex", &mut accumulator) {
         Ok(includes_pi) => includes_pi,
         Err(_) => {
@@ -78,38 +77,21 @@ fn scan_codex_events(
     homes: &[PathBuf],
     since_date: NaiveDate,
 ) -> Result<Vec<TokenEvent>, CodexError> {
-    let mut events = Vec::new();
-    let paths = discover_session_files(homes);
-    let mut seen_paths = HashSet::with_capacity(paths.len());
-
-    for path in paths {
-        seen_paths.insert(path.clone());
-        let Some(parsed) = load_or_parse_log(
-            storage,
-            "codex",
-            &path,
-            LOG_CACHE_SCHEMA_VERSION,
-            Some(LogWindow {
-                since: since_date,
-                timestamp: |event: &TokenEvent| event.timestamp,
-            }),
-            parse_jsonl,
-        )
-        .map_err(|error| match error {
-            LogCacheError::Storage(_) => CodexError::Storage,
-            LogCacheError::Encode(_) => CodexError::LocalUsage,
-        })?
-        else {
-            continue;
-        };
-        events.extend(
-            parsed
-                .into_iter()
-                .filter(|event| event.timestamp.with_timezone(&Local).date_naive() >= since_date),
-        );
-    }
-    storage.prune_log_events("codex", &seen_paths)?;
-    Ok(events)
+    scan_logs(
+        storage,
+        "codex",
+        discover_session_files(homes),
+        LOG_CACHE_SCHEMA_VERSION,
+        Some(&LogWindow {
+            since: since_date,
+            timestamp: |event: &TokenEvent| event.timestamp,
+        }),
+        parse_jsonl,
+    )
+    .map_err(|error| match error {
+        LogCacheError::Storage(_) => CodexError::Storage,
+        LogCacheError::Encode(_) => CodexError::LocalUsage,
+    })
 }
 
 fn codex_homes(configured_home: Option<&OsStr>, home: &Path) -> Vec<PathBuf> {
@@ -146,16 +128,7 @@ fn discover_session_files(homes: &[PathBuf]) -> Vec<PathBuf> {
             if !seen_directories.insert(source.clone()) {
                 continue;
             }
-            let mut source_files = WalkDir::new(&source)
-                .follow_links(false)
-                .into_iter()
-                .filter_map(Result::ok)
-                .filter(|entry| entry.file_type().is_file())
-                .map(|entry| entry.into_path())
-                .filter(|path| path.extension().and_then(|value| value.to_str()) == Some("jsonl"))
-                .collect::<Vec<_>>();
-            source_files.sort();
-            for path in source_files {
+            for path in jsonl_files(&source) {
                 let relative = path.strip_prefix(&source).unwrap_or(&path).to_path_buf();
                 if seen_relative.insert(relative) {
                     output.push(path);
@@ -467,20 +440,15 @@ fn auto_review_fallback(timestamp: &DateTime<Utc>) -> &'static str {
 #[cfg(test)]
 fn aggregate(events: Vec<TokenEvent>, now: DateTime<Utc>, pricing: &ModelPricing) -> UsageHistory {
     let mut accumulator = DailyUsageAccumulator::default();
-    aggregate_into(events, now, pricing, &mut accumulator);
+    aggregate_into(events, pricing, &mut accumulator);
     accumulator.build(now, "From your Codex logs (estimated)")
 }
 
 fn aggregate_into(
     events: Vec<TokenEvent>,
-    now: DateTime<Utc>,
     pricing: &ModelPricing,
     accumulator: &mut DailyUsageAccumulator,
 ) {
-    let today = now.with_timezone(&Local).date_naive();
-    let since = today
-        .checked_sub_days(crate::policy::USAGE_HISTORY_LOOKBACK)
-        .unwrap_or(today);
     let mut seen = HashSet::new();
 
     for event in events {
@@ -497,11 +465,8 @@ fn aggregate_into(
             continue;
         }
         let date = event.timestamp.with_timezone(&Local).date_naive();
-        if date < since {
-            continue;
-        }
         if let Some(cost) = estimate_cost(&event, pricing) {
-            accumulator.add(date, event.total, cost, event.model.trim());
+            accumulator.add(date, event.total, cost, &event.model);
         } else if event.total > 0 {
             accumulator.add_unpriced(date, event.total, &event.model);
         }
@@ -588,7 +553,7 @@ fn dated_base_model(model: &str) -> &str {
 mod tests {
     use std::{collections::HashMap, fs, io, path::Path};
 
-    use chrono::{NaiveDate, TimeZone, Utc};
+    use chrono::{Local, NaiveDate, TimeZone, Utc};
     use tempfile::tempdir;
 
     use super::{
@@ -600,7 +565,13 @@ mod tests {
             test_bundled_pricing, ModelPricing, ModelRates, PricingCatalog, PricingSupplement,
             RateTier,
         },
-        providers::log_usage::LogFileFingerprint,
+        providers::{
+            daily_usage::DailyUsageAccumulator,
+            log_usage::{
+                test_support::{exact_pricing, lookback_edges},
+                LogFileFingerprint,
+            },
+        },
         storage::Storage,
     };
 
@@ -1294,5 +1265,64 @@ mod tests {
         };
 
         assert_eq!(estimate_cost(&event, &pricing), Some(0.6));
+    }
+
+    #[test]
+    fn scanned_history_keeps_exact_totals_up_to_the_lookback_boundary() {
+        let directory = tempdir().unwrap();
+        let home = directory.path().join("codex");
+        let sessions = home.join("sessions/2026/07");
+        fs::create_dir_all(&sessions).unwrap();
+        let now = Utc.with_ymd_and_hms(2026, 7, 10, 8, 2, 0).unwrap();
+        let (first, outside) = lookback_edges(now);
+        let line = |timestamp: chrono::DateTime<Utc>, model: &str, input: u64| {
+            serde_json::json!({
+                "timestamp": timestamp.to_rfc3339(),
+                "type": "event_msg",
+                "payload": {"type": "token_count", "model": model, "info": {"last_token_usage": {
+                    "input_tokens": input, "output_tokens": 0, "total_tokens": input
+                }}}
+            })
+            .to_string()
+        };
+        fs::write(
+            sessions.join("fixture.jsonl"),
+            include_str!("../../../tests/fixtures/codex_session.jsonl"),
+        )
+        .unwrap();
+        fs::write(
+            sessions.join("edges.jsonl"),
+            [
+                line(first, "priced-model", 10),
+                line(outside, "priced-model", 1_000),
+                line(now, " unknown-model ", 3),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        // The same event in a second file counts once.
+        fs::write(sessions.join("copy.jsonl"), line(first, "priced-model", 10)).unwrap();
+        fs::write(
+            sessions.join("old.jsonl"),
+            line(outside, "priced-model", 500),
+        )
+        .unwrap();
+        let storage = Storage::open(&directory.path().join("cache.db")).unwrap();
+        let pricing = exact_pricing(&["gpt-5.4", "priced-model"]);
+        let date = |timestamp: chrono::DateTime<Utc>| timestamp.with_timezone(&Local).date_naive();
+
+        let mut expected = DailyUsageAccumulator::default();
+        expected.add(date(now), 110, 102.0, "gpt-5.4");
+        expected.add(date(now), 105, 111.0, "gpt-5.4");
+        expected.add(date(first), 10, 10.0, "priced-model");
+        expected.add_unpriced(date(now), 3, "unknown-model");
+        let expected = expected.build(now, "From your Codex logs (estimated)");
+
+        // The second pass reads every file from the cache.
+        for _ in 0..2 {
+            let events =
+                scan_codex_events(&storage, std::slice::from_ref(&home), date(first)).unwrap();
+            assert_eq!(aggregate(events, now, &pricing), expected);
+        }
     }
 }

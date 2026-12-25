@@ -1,13 +1,11 @@
 use std::{
-    collections::{hash_map::Entry, HashMap, HashSet},
-    fs,
+    collections::{hash_map::Entry, HashMap},
     path::{Path, PathBuf},
 };
 
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use walkdir::WalkDir;
 
 use crate::provider_environment::{expand_home, home_directory, value as env_text};
 use crate::providers::json::number;
@@ -18,7 +16,7 @@ use crate::{
 
 use super::{
     daily_usage::DailyUsageAccumulator,
-    log_usage::{load_or_parse_log, parse_log_timestamp, LogCacheError},
+    log_usage::{jsonl_files, parse_log_timestamp, scan_logs, LogCacheError},
 };
 
 const LOG_CACHE_SCHEMA_VERSION: u8 = 3;
@@ -94,25 +92,14 @@ fn scan_directory_into(
     card_id: &str,
     accumulator: &mut DailyUsageAccumulator,
 ) -> Result<bool, LogCacheError> {
-    let paths = discover_files(directory);
-    let mut seen_paths = HashSet::with_capacity(paths.len());
-    let mut events = Vec::new();
-    for path in paths {
-        seen_paths.insert(path.clone());
-        let Some(parsed) = load_or_parse_log(
-            storage,
-            "pi",
-            &path,
-            LOG_CACHE_SCHEMA_VERSION,
-            None,
-            parse_jsonl,
-        )?
-        else {
-            continue;
-        };
-        events.extend(parsed);
-    }
-    storage.prune_log_events("pi", &seen_paths)?;
+    let events = scan_logs(
+        storage,
+        "pi",
+        jsonl_files(directory),
+        LOG_CACHE_SCHEMA_VERSION,
+        None,
+        parse_jsonl,
+    )?;
 
     let since = now
         .with_timezone(&Local)
@@ -147,23 +134,6 @@ fn sessions_directory(
         return expand_home(path, home).join("sessions");
     }
     home.join(".pi").join("agent").join("sessions")
-}
-
-fn discover_files(directory: &Path) -> Vec<PathBuf> {
-    let directory = fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
-    let mut paths = WalkDir::new(directory)
-        .follow_links(false)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|entry| {
-            entry.file_type().is_file()
-                && entry.path().extension().and_then(|value| value.to_str()) == Some("jsonl")
-        })
-        .map(|entry| entry.into_path())
-        .collect::<Vec<_>>();
-    paths.sort();
-    paths.dedup();
-    paths
 }
 
 /// Reads every entry pi bills: assistant messages, `usage` entries, and the usage attached to
@@ -218,25 +188,13 @@ fn parse_line(
                 return None;
             }
             *active_model = text_pair(message.get("provider"), message.get("model"));
-            (
-                message.get("provider")?.as_str()?.to_owned(),
-                message
-                    .get("model")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_owned(),
-                message.get("usage")?.as_object()?,
-            )
+            let (provider, model) = active_model.clone()?;
+            (provider, model, message.get("usage")?.as_object()?)
         }
-        "usage" => (
-            object.get("provider")?.as_str()?.to_owned(),
-            object
-                .get("model")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_owned(),
-            object.get("usage")?.as_object()?,
-        ),
+        "usage" => {
+            let (provider, model) = text_pair(object.get("provider"), object.get("model"))?;
+            (provider, model, object.get("usage")?.as_object()?)
+        }
         "compaction" | "branch_summary" => {
             let (provider, model) = active_model.clone()?;
             (provider, model, object.get("usage")?.as_object()?)
@@ -339,13 +297,8 @@ fn aggregate_into(
             continue;
         }
         let model = event.model.trim();
-        let display_model = if model.is_empty() {
-            "Unattributed"
-        } else {
-            model
-        };
         if let Some(cost) = event.carried_cost.filter(|cost| *cost > 0.0) {
-            accumulator.add_exact(date, event.reported_total_tokens, cost, display_model);
+            accumulator.add_exact(date, event.reported_total_tokens, cost, model);
             contributed = true;
         } else if !model.is_empty() {
             if let Some(cost) =
@@ -374,7 +327,7 @@ fn unsigned_number(value: Option<&Value>) -> Option<u64> {
 mod tests {
     use std::{collections::HashMap, fs, path::Path};
 
-    use chrono::{TimeZone, Utc};
+    use chrono::{Local, TimeZone, Utc};
     use tempfile::tempdir;
 
     use super::{
@@ -383,7 +336,10 @@ mod tests {
     };
     use crate::{
         pricing::{ModelPricing, ModelRates, PricingCatalog, PricingSupplement},
-        providers::daily_usage::DailyUsageAccumulator,
+        providers::{
+            daily_usage::DailyUsageAccumulator,
+            log_usage::test_support::{exact_pricing, lookback_edges},
+        },
         storage::Storage,
     };
 
@@ -735,5 +691,71 @@ mod tests {
                 .unwrap()
         );
         assert_eq!(second.build(now(), "From pi").today.unwrap().tokens, 202);
+    }
+
+    #[test]
+    fn scanned_history_keeps_exact_totals_up_to_the_lookback_boundary() {
+        let directory = tempdir().unwrap();
+        let sessions = directory.path().join("sessions");
+        fs::create_dir_all(sessions.join("project")).unwrap();
+        let (first, outside) = lookback_edges(now());
+        let entry = |timestamp: chrono::DateTime<Utc>, id: &str, model: &str, cost: &str| {
+            let mut entry: serde_json::Value =
+                serde_json::from_str(&line(id, "anthropic", model, cost)).unwrap();
+            entry["timestamp"] = timestamp.to_rfc3339().into();
+            entry.to_string()
+        };
+        fs::write(
+            sessions.join("project/session.jsonl"),
+            [
+                entry(first, "first", "priced-model", "0"),
+                entry(outside, "outside", "priced-model", "0"),
+                entry(now(), "unknown", "unknown-model", "0"),
+                entry(now(), "blank", " ", "0.5"),
+            ]
+            .join("\n"),
+        )
+        .unwrap();
+        fs::write(
+            sessions.join("old.jsonl"),
+            entry(outside, "old", "priced-model", "0.5"),
+        )
+        .unwrap();
+        let storage = Storage::open(&directory.path().join("cache.db")).unwrap();
+        let pricing = exact_pricing(&["priced-model"]);
+        let date = |timestamp: chrono::DateTime<Utc>| timestamp.with_timezone(&Local).date_naive();
+
+        let mut expected = DailyUsageAccumulator::default();
+        expected.add(date(first), 202, 243.0, "priced-model");
+        expected.add_unpriced(date(now()), 202, "unknown-model");
+        expected.add_exact(date(now()), 202, 0.5, "Unattributed");
+        let expected = expected.build(now(), "From pi");
+
+        // The second pass reads every file from the cache.
+        for _ in 0..2 {
+            let mut accumulator = DailyUsageAccumulator::default();
+            assert!(scan_directory_into(
+                &storage,
+                &sessions,
+                now(),
+                &pricing,
+                "claude",
+                &mut accumulator,
+            )
+            .unwrap());
+            assert_eq!(accumulator.build(now(), "From pi"), expected);
+        }
+
+        // Usage older than the window alone does not add the "and pi" note.
+        fs::remove_file(sessions.join("project/session.jsonl")).unwrap();
+        assert!(!scan_directory_into(
+            &storage,
+            &sessions,
+            now(),
+            &pricing,
+            "claude",
+            &mut DailyUsageAccumulator::default(),
+        )
+        .unwrap());
     }
 }
