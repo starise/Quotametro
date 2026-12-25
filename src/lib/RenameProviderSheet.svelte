@@ -209,9 +209,4 @@
       transform: translateY(-12px) scale(0.975);
     }
   }
-
-  :global(:root[data-reduced-motion]) .rename-backdrop,
-  :global(:root[data-reduced-motion]) .rename-sheet {
-    animation-duration: 0ms;
-  }
 </style>

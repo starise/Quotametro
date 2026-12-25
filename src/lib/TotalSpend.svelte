@@ -183,25 +183,36 @@
 <style>
   :global {
     .total-card {
-      margin-bottom: 12px;
-      padding: 10px 11px;
+      margin: 0;
+      padding: var(--total-card-padding-y) var(--total-card-padding-x);
       border-radius: 12px;
       background: var(--card);
     }
 
-    .total-card__header,
-    .total-card__body,
-    .trend-heading {
+    .total-card__header {
       display: flex;
+      min-height: 24px;
       align-items: center;
       justify-content: space-between;
       gap: 8px;
+      margin-bottom: 4px;
+      padding: 0 4px 2px;
+    }
+
+    .total-card__body {
+      display: flex;
+      align-items: center;
+      justify-content: flex-start;
+      gap: var(--total-legend-gap);
+      padding-top: var(--total-body-gap);
     }
 
     .period-switcher {
       position: relative;
       display: flex;
-      padding: 2px;
+      width: 100%;
+      height: var(--total-switcher-height);
+      padding: 3px;
       border-radius: 999px;
       background: var(--meter-track);
     }
@@ -209,19 +220,21 @@
     .period-switcher button {
       position: relative;
       z-index: 1;
-      padding: 3px 6px;
+      min-height: 0;
+      flex: 1;
+      padding: 0 12px;
       border: 0;
       border-radius: 5px;
       color: var(--secondary);
       background: transparent;
-      font-size: 9px;
+      font-size: var(--total-period-size);
+      font-weight: 500;
       cursor: pointer;
     }
 
     .period-switcher button.active {
       color: var(--text);
-      background: transparent;
-      box-shadow: none;
+      font-weight: 600;
     }
 
     .period-switcher__selection {
@@ -236,11 +249,6 @@
       transition: transform var(--motion-shared);
     }
 
-    .total-card__body {
-      justify-content: flex-start;
-      padding-top: 10px;
-    }
-
     .total-card__coverage {
       margin: 6px 0 0;
       color: var(--secondary);
@@ -250,9 +258,9 @@
     .spend-ring {
       position: relative;
       display: grid;
-      width: 74px;
-      height: 74px;
-      flex: 0 0 74px;
+      width: var(--total-ring-size);
+      height: var(--total-ring-size);
+      flex: 0 0 var(--total-ring-size);
       place-items: center;
     }
 
@@ -278,57 +286,53 @@
     }
 
     .spend-ring strong {
-      max-width: 48px;
+      max-width: 68px;
       overflow: hidden;
-      font-size: 13px;
+      font-size: var(--total-center-size);
       text-overflow: ellipsis;
       white-space: nowrap;
     }
 
-    .spend-ring span,
-    .spend-legend small {
+    .spend-ring span {
       color: var(--secondary);
-      font-size: 8px;
+      font-size: var(--total-center-unit-size);
     }
 
     .spend-legend {
       display: grid;
       flex: 1;
       grid-template-columns: 1fr auto;
-      gap: 2px 8px;
-      font-size: 11px;
+      align-content: center;
+      gap: 7px 8px;
+      font-size: var(--total-legend-size);
     }
 
     .spend-legend span i {
       display: inline-block;
-      width: 7px;
-      height: 7px;
-      margin-right: 5px;
+      width: 8px;
+      height: 8px;
+      margin-right: 7px;
       border-radius: 50%;
       background: var(--provider);
     }
 
-    .spend-legend small {
-      grid-column: 1 / -1;
-    }
-
     .icon-button {
       display: grid;
-      width: 30px;
-      height: 30px;
-      margin-left: 0;
+      width: 20px;
+      height: 20px;
+      flex: 0 0 20px;
       padding: 0;
       border: 0;
       border-radius: 50%;
       color: var(--secondary);
       background: transparent;
-      cursor: default;
+      cursor: pointer;
       place-items: center;
     }
 
+    /* The icon keeps its secondary colour: only the background marks hover and focus. */
     .icon-button:hover,
     .icon-button:focus-visible {
-      color: var(--text);
       background: var(--button-hover);
     }
 
@@ -347,12 +351,6 @@
 
     .total-spend-section {
       margin-bottom: 0;
-    }
-
-    .total-card__header {
-      min-height: 24px;
-      margin-bottom: 4px;
-      padding: 0 4px 2px;
     }
 
     .total-card__title {
@@ -391,76 +389,10 @@
       transform-origin: bottom left;
     }
 
-    .total-card__header .icon-button--plain {
-      width: 20px;
-      height: 20px;
-      flex: 0 0 20px;
-      color: var(--secondary);
-      cursor: pointer;
-    }
-
     .total-card__header .total-card__info {
       width: 16px;
-      height: 20px;
       flex-basis: 16px;
       cursor: help;
-    }
-
-    .total-card {
-      margin: 0;
-      padding: var(--total-card-padding-y) var(--total-card-padding-x);
-    }
-
-    .period-switcher {
-      width: 100%;
-      height: var(--total-switcher-height);
-      padding: 3px;
-      background: var(--meter-track);
-    }
-
-    .period-switcher button {
-      min-height: 0;
-      flex: 1;
-      padding: 0 12px;
-      font-size: var(--total-period-size);
-      font-weight: 500;
-    }
-
-    .period-switcher button.active {
-      font-weight: 600;
-    }
-
-    .total-card__body {
-      gap: var(--total-legend-gap);
-      padding-top: var(--total-body-gap);
-    }
-
-    .spend-ring {
-      width: var(--total-ring-size);
-      height: var(--total-ring-size);
-      flex-basis: var(--total-ring-size);
-      padding: 0;
-    }
-
-    .spend-ring strong {
-      max-width: 68px;
-      font-size: var(--total-center-size);
-    }
-
-    .spend-ring span {
-      font-size: var(--total-center-unit-size);
-    }
-
-    .spend-legend {
-      align-content: center;
-      gap: 7px 8px;
-      font-size: var(--total-legend-size);
-    }
-
-    .spend-legend span i {
-      width: 8px;
-      height: 8px;
-      margin-right: 7px;
     }
 
     .spend-legend strong {
@@ -479,6 +411,10 @@
       color: var(--secondary);
       font-size: 11px;
       text-align: center;
+    }
+
+    :root[data-density='compact'] .total-card__header {
+      margin-bottom: 2px;
     }
 
     :root[data-density='compact'] .total-card {

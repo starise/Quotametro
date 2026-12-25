@@ -254,15 +254,6 @@
       opacity: 0.55;
     }
 
-    .customize-metric-row > label {
-      display: flex;
-      min-width: 0;
-      flex: 1;
-      align-items: center;
-      gap: 5px;
-      font-size: 12px;
-    }
-
     .pin-button.pinned {
       color: var(--accent-text);
     }
@@ -305,33 +296,28 @@
       place-items: center;
     }
 
+    :root[data-density='compact'] .customize-metric-row {
+      min-height: 32px;
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+
+    :root[data-density='compact'] .customize-metric-name {
+      font-size: 12px;
+    }
+
     .customization-pill {
       position: sticky;
       bottom: 8px;
       z-index: 20;
-      display: flex;
       width: max-content;
       max-width: calc(100% - 16px);
-      align-items: center;
-      gap: 6px;
       margin: 8px auto 0;
-      padding: 7px 10px;
-      border: 1px solid var(--separator);
-      border-radius: 999px;
-      color: var(--text);
-      background: color-mix(in srgb, var(--tray) 96%, transparent);
       box-shadow: 0 8px 22px rgba(0, 0, 0, 0.22);
-      font-size: 10px;
-      animation: detail-in var(--motion-shared) both;
-    }
-
-    .customization-pill .symbol-icon {
-      color: #34c759;
     }
 
     .customization-pill.denied {
       color: var(--warning);
-      animation: detail-in var(--motion-shared) both;
     }
 
     .customization-pill.denied .symbol-icon {

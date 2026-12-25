@@ -307,7 +307,7 @@
         0 10px 28px rgba(0, 0, 0, 0.22),
         0 2px 7px rgba(0, 0, 0, 0.12);
       backdrop-filter: blur(16px);
-      animation: reset-detail-in 120ms ease-out both;
+      animation: detail-drop-in 120ms ease-out both;
     }
 
     .reset-detail-body {
@@ -497,17 +497,6 @@
     .reset-empty strong {
       color: var(--text);
       font-weight: 650;
-    }
-
-    @keyframes reset-detail-in {
-      from {
-        opacity: 0;
-        transform: translateY(-2px) scale(0.98);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0) scale(1);
-      }
     }
 
     @keyframes reset-confirm-in {

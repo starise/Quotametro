@@ -503,7 +503,7 @@
           <span class="plan">{snapshot.plan}</span>
         {/if}
         {#if state?.snapshot && state.stale}
-          <span class="status-badge" data-tooltip={stalenessTooltip(snapshot.refreshedAt)}
+          <span class="provider-stale-badge" data-tooltip={stalenessTooltip(snapshot.refreshedAt)}
             >Outdated<span class="sr-only">. {stalenessTooltip(snapshot.refreshedAt)}</span></span
           >
         {/if}
@@ -803,17 +803,22 @@
   :global {
     .provider-header {
       display: flex;
-      min-height: 28px;
+      min-height: 24px;
       align-items: center;
-      gap: 7px;
-      padding: 0 4px 4px 2px;
+      gap: 6px;
+      margin-bottom: 4px;
+      padding: 0 4px 2px 2px;
+      cursor: grab;
+    }
+
+    .provider-header:active {
+      cursor: grabbing;
     }
 
     .provider-header h1 {
       margin: 0;
       font-size: 14px;
-      font-weight: 650;
-      letter-spacing: -0.01em;
+      font-weight: 600;
     }
 
     .plan {
@@ -823,21 +828,19 @@
       white-space: nowrap;
     }
 
-    .status-badge {
-      padding: 2px 6px;
-      border-radius: 999px;
-      color: var(--warning);
-      background: var(--warning-bg);
-      font-size: 9px;
-      font-weight: 650;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+    .provider-stale-badge {
+      overflow: hidden;
+      color: var(--tertiary);
+      font-size: 11px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
 
     .provider-mark {
       display: grid;
-      margin-left: auto;
-      color: var(--secondary);
+      width: 16px;
+      height: 16px;
+      color: var(--text);
       place-items: center;
     }
 
@@ -876,22 +879,14 @@
 
     .drag-grip {
       display: grid;
-      width: 8px;
-      grid-template-columns: repeat(2, 2px);
-      grid-template-rows: repeat(3, 2px);
+      width: 7px;
+      grid-template-columns: repeat(2, 1.75px);
+      grid-template-rows: repeat(3, 1.75px);
       gap: 2px;
-      opacity: 0.6;
-    }
-
-    .drag-grip i {
-      width: 2px;
-      height: 2px;
-      border-radius: 50%;
-      background: var(--tertiary);
     }
 
     .provider-card {
-      padding: 5px 12px;
+      padding: 5px 8px;
       border-radius: 12px;
       background: var(--card);
     }
@@ -962,10 +957,10 @@
       display: grid;
       grid-template-columns: 1fr auto;
       gap: 8px;
-      margin-bottom: 10px;
-      padding: 10px 28px 10px 11px;
-      border-radius: 11px;
-      background: color-mix(in srgb, var(--provider) 11%, var(--card));
+      margin-bottom: 14px;
+      padding: 10px 30px 10px 12px;
+      border-radius: 12px;
+      background: var(--card);
     }
 
     .hint-card {
@@ -1137,8 +1132,8 @@
       padding: 4px 8px;
       border: 0;
       border-radius: 6px;
-      color: white;
-      background: var(--provider);
+      color: var(--text);
+      background: var(--button-hover);
       font-size: 10px;
       cursor: pointer;
     }
@@ -1169,92 +1164,9 @@
       text-align: center;
     }
 
-    .empty-dashboard strong {
-      color: var(--text);
-      font-size: 13px;
-    }
-
     .empty-dashboard span {
       width: 100%;
       font-size: 12px;
-    }
-
-    .warning {
-      margin: 9px 2px 0;
-    }
-
-    .provider-header {
-      min-height: 24px;
-      gap: 6px;
-      margin-bottom: 4px;
-      padding: 0 4px 2px 2px;
-      cursor: grab;
-    }
-
-    .provider-header:active {
-      cursor: grabbing;
-    }
-
-    .provider-header h1 {
-      font-size: 14px;
-      font-weight: 600;
-      letter-spacing: 0;
-    }
-
-    .status-badge {
-      padding: 0;
-      color: var(--tertiary);
-      background: transparent;
-      font-size: 11px;
-      font-weight: 400;
-      text-transform: none;
-      letter-spacing: 0;
-    }
-
-    .provider-mark {
-      width: 16px;
-      height: 16px;
-      color: var(--text);
-    }
-
-    .drag-grip {
-      width: 7px;
-      grid-template-columns: repeat(2, 1.75px);
-      grid-template-rows: repeat(3, 1.75px);
-      gap: 2px;
-      opacity: 1;
-    }
-
-    .drag-grip i {
-      width: 1.75px;
-      height: 1.75px;
-    }
-
-    .provider-card {
-      padding: 5px 8px;
-      border: 0;
-      border-radius: 12px;
-    }
-
-    .detection-card {
-      margin-bottom: 14px;
-      padding: 10px 30px 10px 12px;
-      border-radius: 12px;
-      background: var(--card);
-    }
-
-    .detection-card button {
-      color: var(--text);
-      background: var(--button-hover);
-    }
-
-    .detection-card .dismiss {
-      color: var(--secondary);
-      background: transparent;
-    }
-
-    .provider-header .provider-mark {
-      margin-left: 0;
     }
 
     .metric-context-target {
@@ -1352,6 +1264,10 @@
       to {
         transform: rotate(360deg);
       }
+    }
+
+    :root[data-density='compact'] .provider-header {
+      margin-bottom: 2px;
     }
   }
 </style>

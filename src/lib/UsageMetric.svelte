@@ -137,19 +137,9 @@
       line-height: 15px;
     }
 
-    .usage-row--condensed {
-      padding-top: 2px;
-    }
-
     .usage-row span {
       color: color-mix(in srgb, var(--text) 88%, var(--card));
       font-weight: 600;
-    }
-
-    .usage-row strong,
-    .usage-row > button {
-      font-weight: 450;
-      text-align: right;
     }
 
     .usage-row > button {
@@ -158,6 +148,7 @@
       color: inherit;
       background: none;
       font: inherit;
+      text-align: right;
     }
 
     .usage-row > button:disabled {
@@ -187,12 +178,6 @@
       font-style: normal;
       font-size: 9px;
       transform: translateY(-1px);
-    }
-
-    .usage-divider {
-      height: 1px;
-      margin: 3px 0 5px;
-      background: var(--separator);
     }
 
     :root[data-density='compact'] .usage-row {

@@ -28,6 +28,21 @@ providerCatalog.providers
     defaultPinned: false,
     tray: null,
   });
+const statusTones = ['neutral', 'positive', 'warning', 'danger'] as const;
+providerCatalog.providers
+  .find((provider) => provider.id === 'claude')
+  ?.metrics.push(
+    ...statusTones.map((tone) => ({
+      id: `claude.${tone}`,
+      label: `Status ${tone}`,
+      source: { kind: 'status' as const, sourceId: tone },
+      pinnable: false,
+      defaultEnabled: true,
+      defaultSection: 'alwaysVisible' as const,
+      defaultPinned: false,
+      tray: null,
+    })),
+  );
 const claudeSnapshot = claudeState.snapshot;
 if (!claudeSnapshot) throw new Error('The app fixtures need a Claude snapshot.');
 const usageState = {
@@ -37,6 +52,12 @@ const usageState = {
       ...claudeState,
       snapshot: {
         ...claudeSnapshot,
+        statusMetrics: statusTones.map((tone) => ({
+          id: tone,
+          label: `Status ${tone}`,
+          text: `${tone} pill`,
+          tone,
+        })),
         valueMetrics: [
           {
             id: 'rateLimitResets',
@@ -169,6 +190,8 @@ mockIPC(
           return { width: 640, height: panelHeight };
         case 'check_for_updates':
           return upToDate;
+        case 'get_provider_api_key_state':
+          return null;
         default:
           throw new Error(`Unexpected Tauri IPC command: ${command}`);
       }

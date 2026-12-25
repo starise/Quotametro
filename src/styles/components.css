@@ -1,5 +1,4 @@
 @layer shared {
-  /* Shared component geometry mapped to the semantic tokens above. */
   html,
   body,
   #app,
@@ -9,67 +8,9 @@
     max-width: 320px;
   }
 
-  .screen {
-    min-height: 0;
-  }
-
-  .provider-section + .provider-section,
   .provider-reorder-shell + .provider-reorder-shell,
-  .total-spend-section + .provider-section,
   .total-spend-section + .provider-reorder-shell {
     margin-top: 14px;
-  }
-
-  .metric {
-    padding: 10px 14px;
-  }
-
-  .metric__heading,
-  .metric__reading,
-  .usage-row {
-    gap: 8px;
-  }
-
-  .metric__heading h2,
-  .metric__heading > span {
-    font-size: 13px;
-    line-height: 16px;
-  }
-
-  .metric__heading h2 {
-    font-weight: 600;
-  }
-
-  .meter {
-    height: 5px;
-    margin: 4px 0;
-  }
-
-  .meter-shell {
-    margin: 4px 0;
-  }
-
-  .metric__reading {
-    font-size: 12px;
-    line-height: 15px;
-  }
-
-  .settings-section,
-  .customize-list,
-  .metric-list {
-    margin: 0;
-    padding: 0;
-    list-style: none;
-    border-radius: 12px;
-  }
-
-  .settings-section h2,
-  .metric-section h2 {
-    padding: 0 8px 4px;
-    font-size: 11px;
-    font-weight: 600;
-    text-transform: none;
-    letter-spacing: 0;
   }
 
   .drag-grip:focus-visible,
@@ -221,18 +162,10 @@
     outline: none;
   }
 
-  :root[data-density='compact'] .provider-section + .provider-section,
   :root[data-density='compact'] .provider-reorder-shell + .provider-reorder-shell,
-  :root[data-density='compact'] .total-spend-section + .provider-section,
-  :root[data-density='compact'] .total-spend-section + .provider-reorder-shell,
-  :root[data-density='compact'] .settings-section {
+  :root[data-density='compact'] .total-spend-section + .provider-reorder-shell {
     margin-top: 0;
     margin-bottom: 8px;
-  }
-
-  :root[data-density='compact'] .provider-header,
-  :root[data-density='compact'] .total-card__header {
-    margin-bottom: 2px;
   }
 
   :root[data-density='compact'] .metric {
@@ -243,30 +176,15 @@
     height: 4px;
   }
 
-  :root[data-density='compact'] .setting-row,
-  :root[data-density='compact'] .customize-metric-row {
-    min-height: 32px;
-    padding-top: 6px;
-    padding-bottom: 6px;
-  }
-
-  :root[data-density='compact'] .setting-row,
-  :root[data-density='compact'] .customize-metric-name {
-    font-size: 12px;
-  }
-
-  :root[data-density='compact'] .provider-list-row,
   :root[data-density='compact'] .screen-cross-link {
     padding-top: 6px;
     padding-bottom: 6px;
   }
 
-  :root[data-density='compact'] .provider-list-main b,
   :root[data-density='compact'] .screen-cross-link b {
     font-size: 13px;
   }
 
-  :root[data-density='compact'] .provider-list-main small,
   :root[data-density='compact'] .screen-cross-link small {
     font-size: 10px;
   }
@@ -289,17 +207,6 @@
   }
 
   /* biome-ignore-start lint/complexity/noImportantStyles: Reduced-motion preferences must override component scroll, animation, and transition styles. */
-  @media (prefers-reduced-motion: reduce) {
-    *,
-    *::before,
-    *::after {
-      scroll-behavior: auto !important;
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-    }
-  }
-
   :root[data-reduced-motion] *,
   :root[data-reduced-motion] *::before,
   :root[data-reduced-motion] *::after {
@@ -313,6 +220,37 @@
     transform: none !important;
   }
   /* biome-ignore-end lint/complexity/noImportantStyles: End reduced-motion overrides. */
+
+  .transient-pill,
+  .customization-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border: 1px solid var(--separator);
+    border-radius: 999px;
+    color: var(--text);
+    background: color-mix(in srgb, var(--tray) 96%, transparent);
+    font-size: 10px;
+    animation: detail-in var(--motion-shared) both;
+  }
+
+  .transient-pill .symbol-icon,
+  .customization-pill .symbol-icon {
+    color: var(--success);
+  }
+
+  @keyframes detail-drop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-2px) scale(0.98);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
 
   @keyframes detail-in {
     from {

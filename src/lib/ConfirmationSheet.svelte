@@ -211,9 +211,4 @@
       transform: translateY(-12px) scale(0.975);
     }
   }
-
-  :global(:root[data-reduced-motion]) .confirmation-backdrop,
-  :global(:root[data-reduced-motion]) .confirmation-sheet {
-    animation-duration: 0ms;
-  }
 </style>

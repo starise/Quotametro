@@ -236,10 +236,10 @@
   :global {
     .provider-list-row {
       display: flex;
-      min-height: 52px;
+      min-height: 42px;
       align-items: center;
-      gap: 5px;
-      padding: 5px 7px;
+      gap: 10px;
+      padding: 9px 12px;
       border-top: 1px solid var(--separator);
     }
 
@@ -281,48 +281,34 @@
     }
 
     .provider-list-main b {
-      font-size: 13px;
-    }
-
-    .provider-list-main small {
-      color: var(--secondary);
-      font-size: 9px;
-    }
-
-    .provider-list-row {
-      min-height: 42px;
-      gap: 10px;
-      padding: 9px 12px;
-      border-top-color: var(--separator);
-    }
-
-    .provider-list-row > .provider-icon {
-      color: var(--text);
-    }
-
-    .provider-list-main b {
       font-size: 14px;
       font-weight: 600;
     }
 
     .provider-list-main small {
+      color: var(--secondary);
       font-size: 11px;
-    }
-
-    .switch input {
-      position: absolute;
-    }
-
-    .switch span {
-      width: 28px;
-      height: 16px;
     }
 
     .chevron {
       font-size: 18px;
     }
+
     .provider-list-row:first-child {
       border-top: 0;
+    }
+
+    :root[data-density='compact'] .provider-list-row {
+      padding-top: 6px;
+      padding-bottom: 6px;
+    }
+
+    :root[data-density='compact'] .provider-list-main b {
+      font-size: 13px;
+    }
+
+    :root[data-density='compact'] .provider-list-main small {
+      font-size: 10px;
     }
   }
 </style>
