@@ -212,35 +212,24 @@ impl SettingsService {
 
         let records = self.storage.load_provider_account_records(family)?;
         let (record_id, mut payload) = account_record(&records, family, identity);
-        let current_name = settings.provider_names.get(provider_id).map(String::as_str);
-        let mut account_updates = Vec::new();
+        let current_name = settings
+            .provider_names
+            .get(provider_id)
+            .map(|name| name.trim());
 
-        // Before account-aware names existed, the visible card held the only saved name. Preserve
-        // that name on the original bare-id account before projecting a different active account.
-        if previous_identity.is_none() {
-            if let Some((legacy_identity, _, legacy_payload)) = records
-                .iter()
-                .find(|(_, record_provider_id, _)| record_provider_id == provider_id)
-            {
-                let mut legacy_payload = serde_json::from_str(legacy_payload)
-                    .unwrap_or_else(|_| Value::Object(Map::new()));
-                if legacy_identity != identity
-                    && account_custom_name(&legacy_payload).is_none()
-                    && current_name.is_some()
-                {
-                    set_account_custom_name(&mut legacy_payload, current_name);
-                    account_updates.push(ProviderAccountUpdate {
-                        provider_family: family.to_owned(),
-                        identity_key: legacy_identity.clone(),
-                        provider_id: provider_id.to_owned(),
-                        payload: serde_json::to_string(&legacy_payload)?,
-                    });
-                }
-            }
-        }
+        // The last active account is not persisted, so the card may still show another account's
+        // name after a restart. A name no record holds was typed while signed out: keep it.
+        let name_is_held = records.iter().any(|(_, _, record)| {
+            serde_json::from_str::<Value>(record)
+                .ok()
+                .and_then(|record| account_custom_name(&record))
+                .as_deref()
+                == current_name
+        });
         if account_custom_name(&payload).is_none()
             && record_id == provider_id
             && previous_identity.is_none()
+            && !name_is_held
         {
             set_account_custom_name(&mut payload, current_name);
         }
@@ -255,14 +244,14 @@ impl SettingsService {
             }
         }
 
-        account_updates.push(ProviderAccountUpdate {
+        let account_update = ProviderAccountUpdate {
             provider_family: family.to_owned(),
             identity_key: identity.to_owned(),
             provider_id: record_id,
             payload: serde_json::to_string(&payload)?,
-        });
+        };
         self.storage
-            .save_settings_with_account_updates(&next, &account_updates)?;
+            .save_settings_with_account_updates(&next, &[account_update])?;
         settings.clone_from(&next);
         active_accounts.insert(provider_id.to_owned(), identity.to_owned());
         self.settings_revision.fetch_add(1, Ordering::SeqCst);
@@ -1408,6 +1397,51 @@ mod tests {
     }
 
     #[test]
+    fn codex_names_stay_on_their_own_account_across_restarts() {
+        let directory = tempdir().unwrap();
+        let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
+        let launch = |identity: &str| {
+            let (service, _) = SettingsService::new_deferred(storage.clone(), catalog()).unwrap();
+            service
+                .activate_account("codex", "codex", identity)
+                .unwrap();
+            service
+        };
+        let name = |service: &SettingsService| service.get().provider_names.get("codex").cloned();
+
+        let first = launch("aaaaaaaa11111111");
+        first
+            .activate_account("codex", "codex", "bbbbbbbb22222222")
+            .unwrap();
+        let mut settings = first.get();
+        settings
+            .provider_names
+            .insert("codex".into(), "Work".into());
+        first
+            .update_from_view(
+                settings,
+                first.settings_revision(),
+                first.account_revision(),
+            )
+            .unwrap();
+        drop(first);
+
+        // A known account, then one never seen before: neither may take B's name.
+        for identity in ["aaaaaaaa11111111", "cccccccc33333333"] {
+            let restarted = launch(identity);
+            assert_eq!(name(&restarted), None);
+            for (other, expected) in [
+                ("bbbbbbbb22222222", Some("Work")),
+                ("aaaaaaaa11111111", None),
+                ("bbbbbbbb22222222", Some("Work")),
+            ] {
+                restarted.activate_account("codex", "codex", other).unwrap();
+                assert_eq!(name(&restarted).as_deref(), expected);
+            }
+        }
+    }
+
+    #[test]
     fn account_revision_only_changes_when_the_active_identity_changes() {
         let directory = tempdir().unwrap();
         let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
@@ -1596,7 +1630,7 @@ mod tests {
     }
 
     #[test]
-    fn codex_name_migration_keeps_the_original_accounts_name_after_an_offline_swap() {
+    fn codex_name_typed_while_signed_out_is_kept_by_the_original_account() {
         let directory = tempdir().unwrap();
         let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
         storage
@@ -1612,10 +1646,6 @@ mod tests {
         )
         .unwrap();
 
-        service
-            .activate_account("codex", "codex", "bbbbbbbb22222222")
-            .unwrap();
-        assert!(!service.get().provider_names.contains_key("codex"));
         service
             .activate_account("codex", "codex", "aaaaaaaa11111111")
             .unwrap();
