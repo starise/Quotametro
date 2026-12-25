@@ -36,7 +36,7 @@ pub struct TokenEvent {
     pub is_fast: bool,
 }
 
-const LOG_CACHE_SCHEMA_VERSION: u8 = 3;
+const LOG_CACHE_SCHEMA_VERSION: u8 = 4;
 
 pub fn scan_local_usage(
     storage: &Storage,
@@ -376,7 +376,8 @@ impl RawUsage {
         let output = integer(value, &["output_tokens", "completion_tokens", "output"]);
         let reasoning = integer(value, &["reasoning_output_tokens", "reasoning_tokens"]);
         let reported = integer(value, &["total_tokens"]);
-        let recomputed = input + output + reasoning;
+        // Codex reports reasoning tokens as a subset of output tokens.
+        let recomputed = input + output;
         Self {
             input,
             cached,
@@ -606,12 +607,21 @@ mod tests {
     #[test]
     fn parses_last_usage_and_tracks_turn_model() {
         let content = r#"{"timestamp":"2026-07-10T08:00:00Z","type":"turn_context","payload":{"model":"gpt-5.5"}}
-{"timestamp":"2026-07-10T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":5,"total_tokens":115}}}}"#;
+{"timestamp":"2026-07-10T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"cached_input_tokens":20,"output_tokens":10,"reasoning_output_tokens":5,"total_tokens":110}}}}"#;
         let events = parse_jsonl(content);
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].model, "gpt-5.5");
-        assert_eq!(events[0].total, 115);
+        assert_eq!(events[0].total, 110);
         assert_eq!(events[0].cached, 20);
+    }
+
+    #[test]
+    fn missing_total_does_not_count_reasoning_twice() {
+        let content = r#"{"timestamp":"2026-07-10T08:00:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":100,"output_tokens":50,"reasoning_output_tokens":30}}}}
+{"timestamp":"2026-07-10T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":200,"output_tokens":90,"reasoning_output_tokens":50}}}}"#;
+        let events = parse_jsonl(content);
+        assert_eq!(events[0].total, 150);
+        assert_eq!(events[1].total, 290);
     }
 
     #[test]
@@ -851,7 +861,7 @@ mod tests {
         fs::write(
             &path,
             r#"{"timestamp":"2026-03-10T08:00:00Z","type":"turn_context","payload":{"model":"codex-auto-review"}}
-{"timestamp":"2026-03-10T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}}"#,
+{"timestamp":"2026-03-10T08:01:00Z","type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":10,"output_tokens":5,"reasoning_output_tokens":3}}}}"#,
         )
         .unwrap();
         let path = fs::canonicalize(path).unwrap();
@@ -863,7 +873,7 @@ mod tests {
                 &path,
                 fingerprint.size,
                 fingerprint.modified_nanos,
-                r#"{"schema_version":2,"events":[{"timestamp":"2026-03-10T08:01:00Z","model":"gpt-5.4","input":10,"cached":0,"output":5,"reasoning":0,"total":15,"is_fast":false}]}"#,
+                r#"{"schema_version":3,"events":[{"timestamp":"2026-03-10T08:01:00Z","model":"gpt-5.4","input":10,"cached":0,"output":5,"reasoning":3,"total":18,"is_fast":false}]}"#,
                 None,
             )
             .unwrap();
@@ -877,6 +887,7 @@ mod tests {
 
         assert_eq!(events.len(), 1);
         assert_eq!(events[0].model, "codex-auto-review");
+        assert_eq!(events[0].total, 15);
         let cached = storage
             .load_log_events(
                 "codex",
@@ -890,7 +901,7 @@ mod tests {
             .events_json
             .unwrap();
         let cached = serde_json::from_str::<serde_json::Value>(&cached).unwrap();
-        assert_eq!(cached["schema_version"], 3);
+        assert_eq!(cached["schema_version"], 4);
         assert_eq!(cached["events"][0]["model"], "codex-auto-review");
         assert!(cached["events"][0].get("pricing_model").is_none());
     }
@@ -1001,7 +1012,7 @@ mod tests {
         let content = include_str!("../../../tests/fixtures/codex_session.jsonl");
         let events = parse_jsonl(content);
         assert_eq!(events.len(), 2);
-        assert_eq!(events.iter().map(|event| event.total).sum::<u64>(), 225);
+        assert_eq!(events.iter().map(|event| event.total).sum::<u64>(), 215);
         assert!(events.iter().all(|event| event.model == "gpt-5.4"));
     }
 

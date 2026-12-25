@@ -74,11 +74,14 @@ impl PricingSupplement {
         }
         let normalized = normalized_key(model);
         for part in normalized.split(['/', ':']) {
-            for (base, multiplier) in &self.fast_multipliers {
-                let base = normalized_key(base);
-                if matches_model_suffix(part, &base) {
-                    return Some(*multiplier);
-                }
+            // The longest base is the most specific; the raw key breaks ties, never map order.
+            let best = self
+                .fast_multipliers
+                .iter()
+                .filter(|(base, _)| matches_model_suffix(part, &normalized_key(base)))
+                .max_by_key(|(base, _)| (base.len(), *base));
+            if let Some((_, multiplier)) = best {
+                return Some(*multiplier);
             }
         }
         None
@@ -123,4 +126,22 @@ struct SupplementEntry {
 struct SupplementRule {
     pattern: String,
     canonical: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PricingSupplement;
+
+    #[test]
+    fn fast_multiplier_uses_the_most_specific_base_every_time() {
+        let data = br#"{"pricing":{},"fast_multipliers":{"gpt-5":2,"gpt-5.5":2.5}}"#;
+        // Each decode builds a map with its own iteration order, as each launch does.
+        for _ in 0..64 {
+            let supplement = PricingSupplement::decode(data).unwrap();
+            for model in ["gpt-5.5-20260423", "openai/gpt-5.5"] {
+                assert_eq!(supplement.fast_multiplier(model), Some(2.5), "{model}");
+            }
+            assert_eq!(supplement.fast_multiplier("gpt-5-20260423"), Some(2.0));
+        }
+    }
 }
