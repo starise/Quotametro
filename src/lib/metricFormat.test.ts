@@ -37,6 +37,19 @@ describe('shared metric formatting', () => {
     });
   });
 
+  it.each([
+    [999, '999', 'tokens'],
+    [1_000, '1', 'thousand'],
+    [999_949, '999.9', 'thousand'],
+    [999_950, '1', 'million'],
+    [1_000_000, '1', 'million'],
+    [999_949_999, '999.9', 'million'],
+    [999_950_000, '1', 'billion'],
+    [1_000_000_000, '1', 'billion'],
+  ])('shows %i tokens in the ring as %s %s', (tokens, primary, unit) => {
+    expect(totalSpendRingCenter(tokens, 'tokens')).toEqual({ primary, unit });
+  });
+
   it('formats provider amounts in their own currency', () => {
     expect(formatMetricNumber(12.5, 'dollars', 'row', 'EUR')).toBe('€12.50');
     expect(formatMetricNumber(12.4, 'dollars', 'tray', 'EUR')).toBe('€12');
