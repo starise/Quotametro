@@ -10,8 +10,8 @@ use std::{
 
 use serde::Serialize;
 use tauri::{
-    webview::Color, AppHandle, Emitter, LogicalSize, Manager, Theme, WebviewWindow, Window,
-    WindowEvent,
+    webview::Color, AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize,
+    Theme, WebviewWindow, Window, WindowEvent,
 };
 use tauri_plugin_positioner::{Position, WindowExt};
 
@@ -388,6 +388,18 @@ pub fn hide_main_window(window: &WebviewWindow) {
     hide_main_native_window(&window.as_ref().window());
 }
 
+pub fn main_window(app: &AppHandle) -> Result<WebviewWindow, String> {
+    app.get_webview_window(MAIN_WINDOW)
+        .ok_or_else(|| "Quotametro window is unavailable.".to_owned())
+}
+
+pub fn quit(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        finish_native_panel_resize(&window);
+    }
+    app.exit(0);
+}
+
 pub fn toggle_main_window(app: &AppHandle) {
     app.state::<PopupDismissGuard>().cancel_pending();
 
@@ -461,27 +473,51 @@ fn anchored_vertical_frame(
     }
 }
 
-pub fn panel_resize_edge(window: &WebviewWindow) -> Result<PanelResizeEdge, String> {
+fn outer_geometry(
+    window: &WebviewWindow,
+) -> Result<(PhysicalPosition<i32>, PhysicalSize<u32>, VerticalFrame), String> {
     let position = window
         .outer_position()
         .map_err(|_| "Quotametro window position is unavailable.")?;
     let size = window
         .outer_size()
         .map_err(|_| "Quotametro window size is unavailable.")?;
+    let frame = VerticalFrame {
+        top: position.y,
+        height: size.height,
+    };
+    Ok((position, size, frame))
+}
+
+fn inner_size(window: &WebviewWindow) -> Result<PhysicalSize<u32>, String> {
+    window
+        .inner_size()
+        .map_err(|_| "Quotametro content size is unavailable.".to_owned())
+}
+
+fn scale_factor(window: &WebviewWindow) -> Result<f64, String> {
+    window
+        .scale_factor()
+        .map_err(|_| "Quotametro display scale is unavailable.".to_owned())
+}
+
+fn work_area_frame(window: &WebviewWindow) -> Result<VerticalFrame, String> {
     let monitor = window
         .current_monitor()
         .map_err(|_| "Quotametro display is unavailable.")?
         .ok_or("Quotametro display is unavailable.")?;
     let work_area = monitor.work_area();
+    Ok(VerticalFrame {
+        top: work_area.position.y,
+        height: work_area.size.height,
+    })
+}
+
+pub fn panel_resize_edge(window: &WebviewWindow) -> Result<PanelResizeEdge, String> {
+    let (_, _, current) = outer_geometry(window)?;
     Ok(panel_resize_edge_for_context(
-        VerticalFrame {
-            top: position.y,
-            height: size.height,
-        },
-        VerticalFrame {
-            top: work_area.position.y,
-            height: work_area.size.height,
-        },
+        current,
+        work_area_frame(window)?,
         window
             .app_handle()
             .state::<DesktopIntegration>()
@@ -490,31 +526,10 @@ pub fn panel_resize_edge(window: &WebviewWindow) -> Result<PanelResizeEdge, Stri
 }
 
 fn panel_maximum_height(window: &WebviewWindow) -> Result<u32, String> {
-    let position = window
-        .outer_position()
-        .map_err(|_| "Quotametro window position is unavailable.")?;
-    let outer_size = window
-        .outer_size()
-        .map_err(|_| "Quotametro window size is unavailable.")?;
-    let inner_size = window
-        .inner_size()
-        .map_err(|_| "Quotametro content size is unavailable.")?;
-    let scale = window
-        .scale_factor()
-        .map_err(|_| "Quotametro display scale is unavailable.")?;
-    let monitor = window
-        .current_monitor()
-        .map_err(|_| "Quotametro display is unavailable.")?
-        .ok_or("Quotametro display is unavailable.")?;
-    let work_area = monitor.work_area();
-    let current = VerticalFrame {
-        top: position.y,
-        height: outer_size.height,
-    };
-    let work = VerticalFrame {
-        top: work_area.position.y,
-        height: work_area.size.height,
-    };
+    let (_, outer_size, current) = outer_geometry(window)?;
+    let inner_size = inner_size(window)?;
+    let scale = scale_factor(window)?;
+    let work = work_area_frame(window)?;
     let current_bottom = i64::from(current.top) + i64::from(current.height);
     let work_bottom = i64::from(work.top) + i64::from(work.height);
     let room = match panel_resize_edge_for_context(
@@ -659,12 +674,8 @@ pub fn lock_native_panel_resize_axis(window: &WebviewWindow) -> Result<(), Strin
     window
         .set_resizable(false)
         .map_err(|_| "Quotametro panel resize could not be settled.".to_owned())?;
-    let size = window
-        .inner_size()
-        .map_err(|_| "Quotametro content size is unavailable.")?;
-    let scale = window
-        .scale_factor()
-        .map_err(|_| "Quotametro display scale is unavailable.")?;
+    let size = inner_size(window)?;
+    let scale = scale_factor(window)?;
     let height = f64::from(size.height) / scale;
     window
         .set_size(LogicalSize::new(PANEL_WIDTH, height))
@@ -674,11 +685,13 @@ pub fn lock_native_panel_resize_axis(window: &WebviewWindow) -> Result<(), Strin
 fn current_logical_height(window: &Window) -> Option<u32> {
     let size = window.inner_size().ok()?;
     let scale = window.scale_factor().ok()?;
-    Some(
-        (f64::from(size.height) / scale)
-            .round()
-            .clamp(1.0, f64::from(u32::MAX)) as u32,
-    )
+    Some(logical_height(size.height, scale))
+}
+
+fn logical_height(physical: u32, scale: f64) -> u32 {
+    (f64::from(physical) / scale)
+        .round()
+        .clamp(1.0, f64::from(u32::MAX)) as u32
 }
 
 #[cfg(target_os = "windows")]
@@ -687,39 +700,16 @@ pub fn resize_popup_anchored(window: &WebviewWindow, height: u32) -> Result<(), 
         SetWindowPos, SWP_NOACTIVATE, SWP_NOOWNERZORDER, SWP_NOZORDER,
     };
 
-    let outer_position = window
-        .outer_position()
-        .map_err(|_| "Quotametro window position is unavailable.")?;
-    let outer_size = window
-        .outer_size()
-        .map_err(|_| "Quotametro window size is unavailable.")?;
-    let inner_size = window
-        .inner_size()
-        .map_err(|_| "Quotametro content size is unavailable.")?;
-    let scale = window
-        .scale_factor()
-        .map_err(|_| "Quotametro display scale is unavailable.")?;
-    let monitor = window
-        .current_monitor()
-        .map_err(|_| "Quotametro display is unavailable.")?
-        .ok_or("Quotametro display is unavailable.")?;
-    let work_area = monitor.work_area();
+    let (outer_position, outer_size, current) = outer_geometry(window)?;
+    let inner_size = inner_size(window)?;
+    let scale = scale_factor(window)?;
+    let work = work_area_frame(window)?;
     let frame_overhead = outer_size.height.saturating_sub(inner_size.height);
     let target_inner_height = (f64::from(height) * scale)
         .round()
         .clamp(1.0, f64::from(u32::MAX));
     let target_outer_height = (target_inner_height as u32).saturating_add(frame_overhead);
-    let anchored = anchored_vertical_frame(
-        VerticalFrame {
-            top: outer_position.y,
-            height: outer_size.height,
-        },
-        VerticalFrame {
-            top: work_area.position.y,
-            height: work_area.size.height,
-        },
-        target_outer_height,
-    );
+    let anchored = anchored_vertical_frame(current, work, target_outer_height);
     let result = unsafe {
         SetWindowPos(
             window
@@ -742,39 +732,16 @@ pub fn resize_popup_anchored(window: &WebviewWindow, height: u32) -> Result<(), 
 
 #[cfg(not(target_os = "windows"))]
 pub fn resize_popup_anchored(window: &WebviewWindow, height: u32) -> Result<(), String> {
-    let outer_position = window
-        .outer_position()
-        .map_err(|_| "Quotametro window position is unavailable.")?;
-    let outer_size = window
-        .outer_size()
-        .map_err(|_| "Quotametro window size is unavailable.")?;
-    let monitor = window
-        .current_monitor()
-        .map_err(|_| "Quotametro display is unavailable.")?
-        .ok_or("Quotametro display is unavailable.")?;
-    let work_area = monitor.work_area();
-    let scale = window
-        .scale_factor()
-        .map_err(|_| "Quotametro display scale is unavailable.")?;
+    let (outer_position, _, current) = outer_geometry(window)?;
+    let work = work_area_frame(window)?;
+    let scale = scale_factor(window)?;
     let target_outer_height = (f64::from(height) * scale)
         .round()
         .clamp(1.0, f64::from(u32::MAX)) as u32;
-    let anchored = anchored_vertical_frame(
-        VerticalFrame {
-            top: outer_position.y,
-            height: outer_size.height,
-        },
-        VerticalFrame {
-            top: work_area.position.y,
-            height: work_area.size.height,
-        },
-        target_outer_height,
-    );
+    let anchored = anchored_vertical_frame(current, work, target_outer_height);
     window
-        .set_size(tauri::LogicalSize::new(320.0, f64::from(height)))
-        .and_then(|_| {
-            window.set_position(tauri::PhysicalPosition::new(outer_position.x, anchored.top))
-        })
+        .set_size(LogicalSize::new(PANEL_WIDTH, f64::from(height)))
+        .and_then(|_| window.set_position(PhysicalPosition::new(outer_position.x, anchored.top)))
         .map_err(|_| "Quotametro window could not be resized.".into())
 }
 
@@ -809,10 +776,7 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
         WindowEvent::Resized(size) => {
             if let Some(session) = window.app_handle().try_state::<Arc<PanelResizeSession>>() {
                 let scale = window.scale_factor().unwrap_or(1.0);
-                let height = (f64::from(size.height) / scale)
-                    .round()
-                    .clamp(1.0, f64::from(u32::MAX)) as u32;
-                session.record(height);
+                session.record(logical_height(size.height, scale));
             }
         }
         WindowEvent::ThemeChanged(theme) => {

@@ -32,10 +32,12 @@ use service::ProviderService;
 use settings::{CredentialDetectionPlan, SettingsService};
 #[cfg(not(target_os = "linux"))]
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
+#[cfg(target_os = "linux")]
+use tauri::Emitter;
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem},
     tray::TrayIconBuilder,
-    App, AppHandle, Emitter, Manager,
+    App, AppHandle, Manager,
 };
 #[cfg(not(target_os = "linux"))]
 use tauri_plugin_autostart::ManagerExt as AutostartExt;
@@ -47,9 +49,9 @@ use crate::{
     pricing::PricingStore,
     providers::{
         antigravity::AntigravityProvider, claude, codex::CodexProvider, copilot::CopilotProvider,
-        cursor::CursorProvider, detect_local_credentials, devin::DevinProvider, grok::GrokProvider,
-        kimi::KimiProvider, minimax::MiniMaxProvider, opencode::OpenCodeProvider,
-        openrouter::OpenRouterProvider, zai::ZaiProvider, ProviderRegistry, UsageProvider,
+        cursor::CursorProvider, devin::DevinProvider, grok::GrokProvider, kimi::KimiProvider,
+        minimax::MiniMaxProvider, opencode::OpenCodeProvider, openrouter::OpenRouterProvider,
+        zai::ZaiProvider, ProviderRegistry, UsageProvider,
     },
     storage::Storage,
     window::{
@@ -95,12 +97,7 @@ fn install_tray(app: &mut App) -> Result<(), Box<dyn std::error::Error>> {
         }
         "customize" => open_screen(app, "customize"),
         "settings" => open_screen(app, "settings"),
-        "quit" => {
-            if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                window::finish_native_panel_resize(&window);
-            }
-            app.exit(0);
-        }
+        "quit" => window::quit(app),
         _ => {}
     });
     #[cfg(not(target_os = "linux"))]
@@ -206,52 +203,43 @@ fn spawn_startup_credential_detection(
 ) {
     tauri::async_runtime::spawn(async move {
         app_info!("config", "startup credential detection began");
-        let detected = detect_local_credentials(registry, plan.provider_ids()).await;
-        let command_guard = settings.lock_command_mutation().await;
-        let Ok(outcome) = settings.apply_credential_detection(&plan, &detected) else {
+        let applied = commands::settings::detect_and_apply_credentials(
+            &app,
+            registry,
+            &service,
+            &settings,
+            &plan,
+            |detected, outcome| {
+                app_info!(
+                    "config",
+                    "startup credential detection completed ({} detected, {} newly enabled)",
+                    detected
+                        .values()
+                        .filter(|status| { **status == providers::CredentialProbeStatus::Detected })
+                        .count(),
+                    outcome.newly_enabled_provider_ids.len()
+                );
+            },
+        )
+        .await;
+        let Ok(newly_enabled) = applied else {
             app_error!(
                 "config",
                 "startup credential detection could not be applied"
             );
             return;
         };
-        app_info!(
-            "config",
-            "startup credential detection completed ({} detected, {} newly enabled)",
-            detected
-                .values()
-                .filter(|status| { **status == providers::CredentialProbeStatus::Detected })
-                .count(),
-            outcome.newly_enabled_provider_ids.len()
-        );
-
-        tray_presentation::update(
-            &app,
-            &service.state(),
-            &outcome.settings,
-            settings.registry(),
-        );
-        let _ = app.emit(
-            "settings-state",
-            commands::settings::settings_view_state(&app, &settings),
-        );
-        drop(command_guard);
-        if outcome.newly_enabled_provider_ids.is_empty() {
+        if newly_enabled.is_empty() {
             return;
         }
-        let progress_app = app.clone();
-        service
-            .refresh_enabled_with_progress(
-                &outcome.newly_enabled_provider_ids,
-                true,
-                move |state| {
-                    let _ = progress_app.emit("usage-state", state);
-                },
-            )
-            .await;
-        let state = service.state();
-        let _ = app.emit("usage-state", &state);
-        notifications::finish_refresh(&app, &state, &settings, &notifications);
+        commands::settings::refresh_and_publish(
+            &app,
+            &service,
+            &settings,
+            &notifications,
+            &newly_enabled,
+        )
+        .await;
     });
 }
 

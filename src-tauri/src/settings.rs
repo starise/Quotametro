@@ -65,6 +65,14 @@ impl SettingsService {
             .unwrap_or_else(|| default_settings(&registry, detected));
         let persisted_accounts = persisted_account_provider_ids(&storage)?;
         normalize_with_persisted_accounts(&registry, &mut settings, detected, &persisted_accounts);
+        Self::from_parts(storage, registry, settings)
+    }
+
+    fn from_parts(
+        storage: Arc<Storage>,
+        registry: Arc<ProviderRegistry>,
+        settings: AppSettings,
+    ) -> Result<Self, StorageError> {
         storage.save_settings(&settings)?;
         let service = Self {
             storage,
@@ -118,26 +126,13 @@ impl SettingsService {
 
         let persisted_accounts = persisted_account_provider_ids(&storage)?;
         normalize_with_persisted_accounts(&registry, &mut settings, &detected, &persisted_accounts);
-        storage.save_settings(&settings)?;
         let provider_ids = registry
             .catalog()
             .providers
             .iter()
             .map(|provider| provider.id.clone())
             .collect();
-        let service = Self {
-            storage,
-            registry,
-            settings: RwLock::new(settings),
-            command_mutation: tokio::sync::Mutex::new(()),
-            credential_mutation: tokio::sync::Mutex::new(()),
-            enablement_revision: AtomicU64::new(0),
-            credential_revision: AtomicU64::new(0),
-            settings_revision: AtomicU64::new(0),
-            account_revision: AtomicU64::new(0),
-            active_account_identities: RwLock::new(HashMap::new()),
-        };
-        service.activate_launch_accounts()?;
+        let service = Self::from_parts(storage, registry, settings)?;
         let plan = CredentialDetectionPlan {
             provider_ids,
             auto_enable_provider_ids,
@@ -349,7 +344,6 @@ impl SettingsService {
                 "Settings changed before they could be saved. Please try again.".to_owned(),
             );
         }
-        let enabled_before = enabled_provider_set(&current);
         let detected = detected_provider_set(&current);
         let persisted_accounts = persisted_account_provider_ids(&self.storage)
             .map_err(|_| "Quotametro account settings could not be loaded.".to_owned())?;
@@ -379,13 +373,18 @@ impl SettingsService {
         self.storage
             .save_settings_with_account_updates(settings, &account_updates)
             .map_err(|_| "Quotametro settings could not be saved.".to_owned())?;
-        let enablement_changed = enabled_provider_set(settings) != enabled_before;
-        current.clone_from(settings);
+        self.publish(&mut current, settings);
+        Ok(settings.clone())
+    }
+
+    /// Makes persisted settings current and advances the revisions.
+    fn publish(&self, current: &mut AppSettings, next: &AppSettings) {
+        let enablement_changed = enabled_provider_set(next) != enabled_provider_set(current);
+        current.clone_from(next);
         if enablement_changed {
             self.enablement_revision.fetch_add(1, Ordering::SeqCst);
         }
         self.settings_revision.fetch_add(1, Ordering::SeqCst);
-        Ok(settings.clone())
     }
 
     fn account_name_reset_updates(&self) -> Result<Vec<ProviderAccountUpdate>, StorageError> {
@@ -506,15 +505,10 @@ impl SettingsService {
             .filter(|provider| provider.enabled && !enabled_before.contains(&provider.id))
             .map(|provider| provider.id.clone())
             .collect();
-        let enablement_changed = enabled_provider_set(&next) != enabled_before;
-        current.clone_from(&next);
-        if enablement_changed {
-            self.enablement_revision.fetch_add(1, Ordering::SeqCst);
-        }
         if detected_provider_set(&next) != detected_before {
             self.credential_revision.fetch_add(1, Ordering::SeqCst);
         }
-        self.settings_revision.fetch_add(1, Ordering::SeqCst);
+        self.publish(&mut current, &next);
         Ok(CredentialDetectionOutcome {
             settings: next,
             newly_enabled_provider_ids,
@@ -573,7 +567,6 @@ impl SettingsService {
             .settings
             .write()
             .map_err(|_| "Quotametro settings are temporarily unavailable.".to_owned())?;
-        let enabled_before = enabled_provider_set(&current);
         let mut next = current.clone();
         let provider = next
             .providers
@@ -587,11 +580,7 @@ impl SettingsService {
         self.storage
             .save_settings(&next)
             .map_err(|_| "Quotametro settings could not be saved.".to_owned())?;
-        current.clone_from(&next);
-        if enabled_provider_set(&next) != enabled_before {
-            self.enablement_revision.fetch_add(1, Ordering::SeqCst);
-        }
-        self.settings_revision.fetch_add(1, Ordering::SeqCst);
+        self.publish(&mut current, &next);
         Ok(next)
     }
 
@@ -874,16 +863,16 @@ fn default_provider(definition: &ProviderDefinition, detected: bool) -> Provider
         enabled: detected,
         detected,
         expanded: false,
-        metrics: definition
-            .metrics
-            .iter()
-            .map(|metric| MetricLayout {
-                id: metric.id.clone(),
-                enabled: metric.default_enabled,
-                section: metric.default_section,
-                pinned: metric.default_pinned,
-            })
-            .collect(),
+        metrics: definition.metrics.iter().map(default_metric).collect(),
+    }
+}
+
+fn default_metric(definition: &MetricDefinition) -> MetricLayout {
+    MetricLayout {
+        id: definition.id.clone(),
+        enabled: definition.default_enabled,
+        section: definition.default_section,
+        pinned: definition.default_pinned,
     }
 }
 
@@ -902,12 +891,7 @@ fn normalize_metrics(metrics: &mut Vec<MetricLayout>, definitions: &[MetricDefin
     }
     for definition in definitions {
         if !normalized.iter().any(|metric| metric.id == definition.id) {
-            normalized.push(MetricLayout {
-                id: definition.id.clone(),
-                enabled: definition.default_enabled,
-                section: definition.default_section,
-                pinned: definition.default_pinned,
-            });
+            normalized.push(default_metric(definition));
         }
     }
     let mut pin_count = 0;

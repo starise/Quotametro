@@ -14,13 +14,13 @@ use tauri_plugin_opener::OpenerExt;
 use crate::{
     apply_shortcut_change, autostart_is_enabled, child_process,
     desktop_integration::DesktopIntegration,
-    models::{AppSettings, SettingsViewState},
+    models::{AppSettings, SettingsViewState, WindowMode},
     notifications::{finish_refresh, permission as notification_permission},
     pacing::NotificationEvaluator,
-    providers::{detect_local_credentials, ProviderRegistry},
+    providers::{detect_local_credentials, CredentialProbeResults, ProviderRegistry},
     service::ProviderService,
     set_autostart,
-    settings::{CredentialDetectionPlan, SettingsService},
+    settings::{CredentialDetectionOutcome, CredentialDetectionPlan, SettingsService},
     tray_presentation,
     window::PanelResizeSession,
 };
@@ -76,82 +76,26 @@ async fn save_app_settings_inner(
 ) -> Result<(SettingsViewState, Vec<String>, CredentialDetectionPlan), String> {
     let command_guard = settings_service.lock_command_mutation().await;
     let previous = settings_service.get();
-    let next_shortcut = settings.global_shortcut.clone();
     // Launch at login is never stored: the OS entry is the only state. If it can't be read, the view showed `false`.
     let previous_autostart = autostart_is_enabled(&app).unwrap_or(false);
-    let autostart_changed = previous_autostart != settings.launch_at_login;
-    let window_mode_changed = previous.window_mode != settings.window_mode;
-    apply_shortcut_change(
+    let updated = save_with_os_changes(
         &app,
-        previous.global_shortcut.as_deref(),
-        settings.global_shortcut.as_deref(),
+        &previous,
+        previous_autostart,
+        settings,
+        |settings| match mode {
+            SettingsSaveMode::Normal => settings_service.update_from_view(
+                settings,
+                expected_settings_revision,
+                expected_account_revision,
+            ),
+            SettingsSaveMode::ResetAll => settings_service.reset_all_from_view(
+                settings,
+                expected_settings_revision,
+                expected_account_revision,
+            ),
+        },
     )?;
-    if autostart_changed {
-        if let Err(error) = set_autostart(&app, settings.launch_at_login) {
-            let _ = apply_shortcut_change(
-                &app,
-                settings.global_shortcut.as_deref(),
-                previous.global_shortcut.as_deref(),
-            );
-            return Err(error);
-        }
-    }
-    if window_mode_changed {
-        let Some(window) = app.get_webview_window(crate::window::MAIN_WINDOW) else {
-            if autostart_changed {
-                let _ = set_autostart(&app, previous_autostart);
-            }
-            let _ = apply_shortcut_change(
-                &app,
-                settings.global_shortcut.as_deref(),
-                previous.global_shortcut.as_deref(),
-            );
-            return Err("Quotametro window is unavailable.".to_owned());
-        };
-        if let Err(error) = crate::window::apply_window_mode(&window, settings.window_mode, false) {
-            if autostart_changed {
-                let _ = set_autostart(&app, previous_autostart);
-            }
-            let _ = apply_shortcut_change(
-                &app,
-                settings.global_shortcut.as_deref(),
-                previous.global_shortcut.as_deref(),
-            );
-            return Err(error);
-        }
-    }
-    let persisted = match mode {
-        SettingsSaveMode::Normal => settings_service.update_from_view(
-            settings,
-            expected_settings_revision,
-            expected_account_revision,
-        ),
-        SettingsSaveMode::ResetAll => settings_service.reset_all_from_view(
-            settings,
-            expected_settings_revision,
-            expected_account_revision,
-        ),
-    };
-    let updated = match persisted {
-        Ok(settings) => settings,
-        Err(error) => {
-            crate::app_error!("config", "settings could not be persisted");
-            if autostart_changed {
-                let _ = set_autostart(&app, previous_autostart);
-            }
-            let _ = apply_shortcut_change(
-                &app,
-                next_shortcut.as_deref(),
-                previous.global_shortcut.as_deref(),
-            );
-            if window_mode_changed {
-                if let Some(window) = app.get_webview_window(crate::window::MAIN_WINDOW) {
-                    let _ = crate::window::apply_window_mode(&window, previous.window_mode, false);
-                }
-            }
-            return Err(error);
-        }
-    };
     if previous.log_level != updated.log_level {
         crate::logging::set_level(updated.log_level);
         crate::app_info!(
@@ -183,21 +127,81 @@ async fn save_app_settings_inner(
     let credential_detection_plan = settings_service.reset_detection_plan();
     drop(command_guard);
     if matches!(mode, SettingsSaveMode::Normal) && !newly_enabled.is_empty() {
-        let progress_app = app.clone();
-        service
-            .refresh_enabled_with_progress(&newly_enabled, true, move |state| {
-                let _ = progress_app.emit("usage-state", state);
-            })
-            .await;
-        let state = service.state();
-        let _ = app.emit("usage-state", &state);
-        finish_refresh(&app, &state, &settings_service, &notifications);
+        refresh_and_publish(
+            &app,
+            &service,
+            &settings_service,
+            &notifications,
+            &newly_enabled,
+        )
+        .await;
     }
     Ok((
         settings_view_state(&app, &settings_service),
         newly_enabled,
         credential_detection_plan,
     ))
+}
+
+/// The OS state a settings save changes before the settings are persisted.
+trait SettingsOs {
+    fn change_shortcut(&self, previous: Option<&str>, next: Option<&str>) -> Result<(), String>;
+    fn set_autostart(&self, enabled: bool) -> Result<(), String>;
+    fn apply_window_mode(&self, mode: WindowMode) -> Result<(), String>;
+}
+
+impl SettingsOs for AppHandle {
+    fn change_shortcut(&self, previous: Option<&str>, next: Option<&str>) -> Result<(), String> {
+        apply_shortcut_change(self, previous, next)
+    }
+
+    fn set_autostart(&self, enabled: bool) -> Result<(), String> {
+        set_autostart(self, enabled)
+    }
+
+    fn apply_window_mode(&self, mode: WindowMode) -> Result<(), String> {
+        crate::window::apply_window_mode(&crate::window::main_window(self)?, mode, false)
+    }
+}
+
+fn save_with_os_changes(
+    os: &impl SettingsOs,
+    previous: &AppSettings,
+    previous_autostart: bool,
+    settings: AppSettings,
+    persist: impl FnOnce(AppSettings) -> Result<AppSettings, String>,
+) -> Result<AppSettings, String> {
+    let next_shortcut = settings.global_shortcut.clone();
+    let autostart_changed = previous_autostart != settings.launch_at_login;
+    let window_mode_changed = previous.window_mode != settings.window_mode;
+    os.change_shortcut(
+        previous.global_shortcut.as_deref(),
+        next_shortcut.as_deref(),
+    )?;
+    let rollback = |autostart_applied: bool, window_mode_applied: bool| {
+        if autostart_applied {
+            let _ = os.set_autostart(previous_autostart);
+        }
+        let _ = os.change_shortcut(
+            next_shortcut.as_deref(),
+            previous.global_shortcut.as_deref(),
+        );
+        if window_mode_applied {
+            let _ = os.apply_window_mode(previous.window_mode);
+        }
+    };
+    if autostart_changed {
+        os.set_autostart(settings.launch_at_login)
+            .inspect_err(|_| rollback(false, false))?;
+    }
+    if window_mode_changed {
+        os.apply_window_mode(settings.window_mode)
+            .inspect_err(|_| rollback(autostart_changed, false))?;
+    }
+    persist(settings).inspect_err(|_| {
+        crate::app_error!("config", "settings could not be persisted");
+        rollback(autostart_changed, window_mode_changed);
+    })
 }
 
 #[tauri::command]
@@ -294,6 +298,48 @@ pub async fn reset_all_settings(
     Ok(state)
 }
 
+/// Probes local credentials, then applies and publishes the result under the command lock.
+/// Returns the providers the probe newly enabled.
+pub(crate) async fn detect_and_apply_credentials(
+    app: &AppHandle,
+    registry: Arc<ProviderRegistry>,
+    service: &ProviderService,
+    settings: &SettingsService,
+    plan: &CredentialDetectionPlan,
+    on_applied: impl FnOnce(&CredentialProbeResults, &CredentialDetectionOutcome),
+) -> Result<Vec<String>, String> {
+    let detected = detect_local_credentials(registry, plan.provider_ids()).await;
+    let _command_guard = settings.lock_command_mutation().await;
+    let outcome = settings.apply_credential_detection(plan, &detected)?;
+    on_applied(&detected, &outcome);
+    tray_presentation::update(
+        app,
+        &service.state(),
+        &outcome.settings,
+        settings.registry(),
+    );
+    let _ = app.emit("settings-state", settings_view_state(app, settings));
+    Ok(outcome.newly_enabled_provider_ids)
+}
+
+/// Force-refreshes the providers, emitting usage state as each completes.
+pub(crate) async fn refresh_and_publish(
+    app: &AppHandle,
+    service: &Arc<ProviderService>,
+    settings: &SettingsService,
+    notifications: &NotificationEvaluator,
+    provider_ids: &[String],
+) {
+    let progress_app = app.clone();
+    let state = service
+        .refresh_enabled_with_progress(provider_ids, true, move |state| {
+            let _ = progress_app.emit("usage-state", state);
+        })
+        .await;
+    let _ = app.emit("usage-state", &state);
+    finish_refresh(app, &state, settings, notifications);
+}
+
 fn spawn_provider_reseed(
     app: AppHandle,
     registry: Arc<ProviderRegistry>,
@@ -304,33 +350,23 @@ fn spawn_provider_reseed(
     mut refresh_provider_ids: Vec<String>,
 ) {
     tauri::async_runtime::spawn(async move {
-        let detected = detect_local_credentials(registry, plan.provider_ids()).await;
-        let command_guard = settings.lock_command_mutation().await;
-        let outcome = match settings.apply_credential_detection(&plan, &detected) {
-            Ok(outcome) => Some(outcome),
+        match detect_and_apply_credentials(&app, registry, &service, &settings, &plan, |_, _| {})
+            .await
+        {
+            Ok(newly_enabled) => {
+                for provider_id in newly_enabled {
+                    if !refresh_provider_ids.contains(&provider_id) {
+                        refresh_provider_ids.push(provider_id);
+                    }
+                }
+            }
             Err(_) => {
                 crate::app_warn!(
                     "config",
                     "provider detection after reset could not be saved"
                 );
-                None
-            }
-        };
-        if let Some(outcome) = outcome {
-            tray_presentation::update(
-                &app,
-                &service.state(),
-                &outcome.settings,
-                settings.registry(),
-            );
-            let _ = app.emit("settings-state", settings_view_state(&app, &settings));
-            for provider_id in outcome.newly_enabled_provider_ids {
-                if !refresh_provider_ids.contains(&provider_id) {
-                    refresh_provider_ids.push(provider_id);
-                }
             }
         }
-        drop(command_guard);
         let enabled = settings
             .enabled_provider_ids()
             .into_iter()
@@ -339,14 +375,14 @@ fn spawn_provider_reseed(
         if refresh_provider_ids.is_empty() {
             return;
         }
-        let progress_app = app.clone();
-        let usage_state = service
-            .refresh_enabled_with_progress(&refresh_provider_ids, true, move |state| {
-                let _ = progress_app.emit("usage-state", state);
-            })
-            .await;
-        let _ = app.emit("usage-state", &usage_state);
-        finish_refresh(&app, &usage_state, &settings, &notifications);
+        refresh_and_publish(
+            &app,
+            &service,
+            &settings,
+            &notifications,
+            &refresh_provider_ids,
+        )
+        .await;
         let _ = app.emit("settings-state", settings_view_state(&app, &settings));
     });
 }
@@ -399,6 +435,140 @@ mod tests {
         assert_eq!(
             newly_enabled_provider_ids(&previous, &next),
             vec!["cursor".to_owned(), "claude".to_owned()]
+        );
+    }
+
+    use super::{save_with_os_changes, SettingsOs};
+    use crate::models::WindowMode;
+    use std::cell::RefCell;
+
+    #[derive(Default)]
+    struct FakeOs {
+        calls: RefCell<Vec<String>>,
+        failing: Vec<&'static str>,
+    }
+
+    impl FakeOs {
+        fn record(&self, call: String) -> Result<(), String> {
+            let failed = self.failing.iter().any(|failing| *failing == call);
+            self.calls.borrow_mut().push(call.clone());
+            if failed {
+                Err(call)
+            } else {
+                Ok(())
+            }
+        }
+    }
+
+    impl SettingsOs for FakeOs {
+        fn change_shortcut(
+            &self,
+            previous: Option<&str>,
+            next: Option<&str>,
+        ) -> Result<(), String> {
+            self.record(format!(
+                "shortcut {}>{}",
+                previous.unwrap_or("none"),
+                next.unwrap_or("none")
+            ))
+        }
+
+        fn set_autostart(&self, enabled: bool) -> Result<(), String> {
+            self.record(format!("autostart {enabled}"))
+        }
+
+        fn apply_window_mode(&self, mode: WindowMode) -> Result<(), String> {
+            self.record(format!("window {mode:?}"))
+        }
+    }
+
+    /// Saves a change of shortcut, launch at login and window mode; `failing` calls return errors.
+    fn save(failing: &[&'static str]) -> (Result<AppSettings, String>, Vec<String>) {
+        let previous = AppSettings {
+            global_shortcut: Some("A".to_owned()),
+            window_mode: WindowMode::Popup,
+            ..AppSettings::default()
+        };
+        let next = AppSettings {
+            global_shortcut: Some("B".to_owned()),
+            window_mode: WindowMode::Floating,
+            launch_at_login: true,
+            ..AppSettings::default()
+        };
+        let os = FakeOs {
+            failing: failing.to_vec(),
+            ..FakeOs::default()
+        };
+        let result = save_with_os_changes(&os, &previous, false, next, |settings| {
+            os.record("persist".to_owned()).map(|()| settings)
+        });
+        (result, os.calls.into_inner())
+    }
+
+    const APPLY: [&str; 4] = [
+        "shortcut A>B",
+        "autostart true",
+        "window Floating",
+        "persist",
+    ];
+
+    #[test]
+    fn a_successful_save_applies_the_os_changes_before_persisting() {
+        let (result, calls) = save(&[]);
+
+        assert!(result.is_ok());
+        assert_eq!(calls, APPLY);
+    }
+
+    #[test]
+    fn a_rejected_shortcut_stops_the_save() {
+        let (result, calls) = save(&["shortcut A>B"]);
+
+        assert_eq!(result.unwrap_err(), "shortcut A>B");
+        assert_eq!(calls, APPLY[..1]);
+    }
+
+    #[test]
+    fn each_failed_step_rolls_back_only_the_earlier_ones_in_order() {
+        for (failing, rollback) in [
+            (1, &["shortcut B>A"][..]),
+            (2, &["autostart false", "shortcut B>A"][..]),
+            (3, &["autostart false", "shortcut B>A", "window Popup"][..]),
+        ] {
+            let (result, calls) = save(&[APPLY[failing]]);
+
+            assert_eq!(result.unwrap_err(), APPLY[failing]);
+            assert_eq!(calls, [&APPLY[..=failing], rollback].concat());
+        }
+    }
+
+    #[test]
+    fn a_failed_rollback_step_keeps_the_later_ones_and_the_original_error() {
+        let (result, calls) = save(&["persist", "autostart false", "shortcut B>A"]);
+
+        assert_eq!(result.unwrap_err(), "persist");
+        assert_eq!(
+            calls[APPLY.len()..],
+            ["autostart false", "shortcut B>A", "window Popup"]
+        );
+    }
+
+    #[test]
+    fn unchanged_launch_at_login_and_window_mode_are_left_alone() {
+        let previous = AppSettings::default();
+        let next = AppSettings {
+            global_shortcut: Some("B".to_owned()),
+            ..previous.clone()
+        };
+        let os = FakeOs::default();
+        let result = save_with_os_changes(&os, &previous, next.launch_at_login, next, |_| {
+            Err("persist".to_owned())
+        });
+
+        assert_eq!(result.unwrap_err(), "persist");
+        assert_eq!(
+            os.calls.into_inner(),
+            ["shortcut none>B", "shortcut B>none"]
         );
     }
 }
