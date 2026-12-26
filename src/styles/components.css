@@ -71,14 +71,6 @@
       cursor: default;
     }
 
-    .metric-reorder-handle {
-      left: -18px;
-      width: 44px;
-      height: 44px;
-      background: transparent;
-      opacity: 0.72;
-    }
-
     .drag-grip,
     .reorder-grip {
       position: relative;
