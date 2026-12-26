@@ -848,6 +848,9 @@
     }
 
     .demand-metrics {
+      /* Room for the row handles, which this clip would cut. */
+      margin-left: -8px;
+      padding-left: 8px;
       overflow: hidden;
     }
 
@@ -1076,6 +1079,9 @@
 
     .metric-context-target {
       position: relative;
+      /* Dragging finds rows by their box, so the row must contain the handle beside its text. */
+      margin-left: -8px;
+      padding-left: 8px;
       cursor: grab;
     }
 
@@ -1086,7 +1092,7 @@
     .metric-reorder-handle {
       position: absolute;
       top: 50%;
-      left: -7px;
+      left: 1px;
       z-index: 2;
       display: grid;
       width: 18px;
@@ -1103,8 +1109,27 @@
       transition: opacity 140ms ease;
     }
 
+    .metric-reorder-handle:focus-visible {
+      /* Inside the handle: the card clips anything past its edge. */
+      outline-offset: -2px;
+      opacity: 1;
+    }
+
     .metric-context-target:hover > .metric-reorder-handle {
       opacity: 0.82;
+    }
+
+    /* The gutter beside the row's text: any wider and the handle would cover its controls. */
+    @media (pointer: coarse) {
+      .metric-reorder-handle {
+        top: 0;
+        left: 0;
+        width: 22px;
+        height: 100%;
+        background: transparent;
+        opacity: 0.72;
+        transform: none;
+      }
     }
 
     .context-menu {
