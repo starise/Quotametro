@@ -15,7 +15,8 @@ const output = path.resolve(process.argv[2] ?? path.join(root, 'assets/quotametr
 const port = 1431;
 const url = `http://127.0.0.1:${port}/scripts/demo/index.html`;
 const now = new Date('2026-12-02T15:00:00Z');
-const viewport = { width: 320, height: 560 };
+// Tall enough for Total Spend and the whole Claude card, with nothing cut off below it.
+const viewport = { width: 320, height: 440 };
 const scale = 1.5;
 
 if (spawnSync('ffmpeg', ['-version']).status !== 0) {
@@ -80,11 +81,6 @@ try {
   await hold(1.3);
   await each(period('30 Days'));
   await hold(1.8);
-  await each((page) => claude(page).getByRole('button', { name: 'Show more' }).click());
-  await each((page) =>
-    claude(page).getByRole('button', { name: 'Show less' }).scrollIntoViewIfNeeded(),
-  );
-  await hold(2);
   await each((page) =>
     claude(page).getByRole('group', { name: 'Usage trend chart details' }).hover(),
   );
