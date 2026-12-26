@@ -4,6 +4,7 @@ import { required } from '../test/required';
 import { pointerReorder, type ReorderFrame, reorderTargetAt } from './pointerReorder';
 
 afterEach(() => {
+  vi.restoreAllMocks();
   document.body.innerHTML = '';
   document.documentElement.classList.remove('is-reordering');
   Reflect.deleteProperty(navigator, 'vibrate');
@@ -62,6 +63,8 @@ describe('pointer reorder interaction', () => {
     const onReorder = vi.fn();
     const vibrate = vi.fn();
     Object.defineProperty(navigator, 'vibrate', { configurable: true, value: vibrate });
+    // Haptics are rate limited, so a slow machine must not let the interval elapse.
+    vi.spyOn(performance, 'now').mockReturnValue(performance.now());
     const action = pointerReorder(source, {
       id: 'first',
       group: 'test',

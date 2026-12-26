@@ -157,7 +157,8 @@ mod tests {
         }
 
         fn has_local_credentials(&self) -> bool {
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            // Far longer than the probe limit, so a late timer still finds the probe running.
+            std::thread::sleep(std::time::Duration::from_secs(5));
             true
         }
 
