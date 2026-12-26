@@ -409,7 +409,7 @@
         id: metric.id,
         group: `dashboard-metrics:${provider.id}`,
         label,
-        touchGripOnly: true,
+        gripOnly: true,
         onReorder: (targetId) => reorderMetric(metric.id, provider.id, targetId),
         onStart: onReorderStart,
         onEnd: onReorderEnd,
@@ -1082,11 +1082,7 @@
       /* Dragging finds rows by their box, so the row must contain the handle beside its text. */
       margin-left: -8px;
       padding-left: 8px;
-      cursor: grab;
-    }
-
-    .metric-context-target:active {
-      cursor: grabbing;
+      cursor: default;
     }
 
     .metric-reorder-handle {

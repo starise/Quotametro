@@ -45,9 +45,21 @@ providerCatalog.providers
   );
 const claudeSnapshot = claudeState.snapshot;
 if (!claudeSnapshot) throw new Error('The app fixtures need a Claude snapshot.');
+const codexSnapshot = liveState.providers.codex?.snapshot;
+if (!codexSnapshot) throw new Error('The app fixtures need a Codex snapshot.');
+// The trend shows only the last 30 days, so its days follow the clock.
+const daily = Array.from({ length: 10 }, (_, index) => ({
+  date: new Date(Date.now() - index * 86_400_000).toLocaleDateString('sv'),
+  tokens: ((index % 4) + 1) * 500_000,
+  estimatedCostUsd: null,
+  estimateComplete: true,
+}));
 const usageState = {
   providers: {
-    ...liveState.providers,
+    codex: {
+      ...liveState.providers.codex,
+      snapshot: { ...codexSnapshot, usage: { ...codexSnapshot.usage, daily } },
+    },
     claude: {
       ...claudeState,
       snapshot: {

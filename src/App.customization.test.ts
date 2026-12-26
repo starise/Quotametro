@@ -106,7 +106,7 @@ describe('Quotametro customization persistence and reorder', () => {
     expect(mocks.invoke).toHaveBeenCalledWith('get_app_settings');
   });
 
-  it('reorders dashboard metrics directly with a custom drag lift', async () => {
+  it('reorders dashboard metrics from their handle with a custom drag lift', async () => {
     render(App);
     await screen.findByText('Plus');
     const session = screen.getByRole('group', { name: 'Session options' });
@@ -121,7 +121,7 @@ describe('Quotametro customization persistence and reorder', () => {
     const savesBeforeDrag = mocks.invoke.mock.calls.filter(
       ([command]) => command === 'save_app_settings',
     ).length;
-    await fireEvent.pointerDown(session, {
+    await fireEvent.pointerDown(screen.getByRole('button', { name: 'Move Session' }), {
       pointerId: 1,
       pointerType: 'mouse',
       button: 0,
@@ -250,7 +250,7 @@ describe('Quotametro customization persistence and reorder', () => {
       ([command]) => command === 'save_app_settings',
     ).length;
 
-    await fireEvent.pointerDown(session, {
+    await fireEvent.pointerDown(screen.getByRole('button', { name: 'Move Session' }), {
       pointerId: 1,
       pointerType: 'mouse',
       button: 0,
