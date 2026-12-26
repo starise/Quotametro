@@ -67,10 +67,6 @@
   }
 
   @media (hover: none), (pointer: coarse), (any-pointer: coarse) {
-    .metric-context-target {
-      cursor: default;
-    }
-
     .drag-grip,
     .reorder-grip {
       position: relative;

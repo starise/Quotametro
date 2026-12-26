@@ -1,4 +1,17 @@
+import type { Page } from '@playwright/test';
 import { expect, openApp, test } from './support';
+
+const firstMetrics = (page: Page) =>
+  page
+    .getByRole('group', { name: / options$/ })
+    .evaluateAll((rows) => rows.slice(0, 2).map((row) => row.getAttribute('aria-label')));
+
+async function drag(page: Page, from: { x: number; y: number }, y: number) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(from.x, y, { steps: 6 });
+  await page.mouse.up();
+}
 
 test('keeps the metric handle hidden until hover or keyboard focus', async ({ page }) => {
   await openApp(page);
@@ -16,6 +29,43 @@ test('keeps the metric handle hidden until hover or keyboard focus', async ({ pa
   await page.keyboard.press('Tab');
   await handle.focus();
   await expect(handle).toHaveCSS('opacity', '1');
+});
+
+test('drags a metric with the mouse only from its handle', async ({ page }) => {
+  await openApp(page);
+  const row = page.getByRole('group', { name: 'Session options' }).first();
+  const handle = row.getByRole('button', { name: 'Move Session' });
+  const weekly = await page.getByRole('group', { name: 'Weekly options' }).first().boundingBox();
+  const title = await row.getByText('Session', { exact: true }).boundingBox();
+  const grip = await handle.boundingBox();
+  if (!weekly || !title || !grip) throw new Error('The metric rows are not visible.');
+  const below = weekly.y + weekly.height - 5;
+
+  await expect(row).toHaveCSS('cursor', 'default');
+  await expect(handle).toHaveCSS('cursor', 'grab');
+  await drag(page, { x: title.x + 5, y: title.y + 5 }, below);
+  expect(await firstMetrics(page)).toEqual(['Session options', 'Weekly options']);
+
+  await drag(page, { x: grip.x + 9, y: grip.y + 12 }, below);
+  await expect.poll(() => firstMetrics(page)).toEqual(['Weekly options', 'Session options']);
+});
+
+test('shows the arrow and starts no drag in the Usage Trend popup', async ({ page }) => {
+  await openApp(page);
+  const chart = page.getByRole('group', { name: 'Usage trend chart details' });
+  await expect(chart).toHaveCSS('cursor', 'default');
+  await chart.hover();
+  const bars = chart.locator('.trend-detail__bars');
+  await expect(bars.locator('i').last()).toHaveCSS('cursor', 'default');
+
+  const box = await bars.boundingBox();
+  if (!box) throw new Error('The Usage Trend popup is not visible.');
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 20, box.y - 60, { steps: 6 });
+  await expect(page.locator('.pointer-reorder-lift')).toHaveCount(0);
+  await page.mouse.up();
+  expect(await firstMetrics(page)).toEqual(['Session options', 'Weekly options']);
 });
 
 test.describe('on a touch screen', () => {
@@ -48,11 +98,7 @@ test.describe('on a touch screen', () => {
 
   test('reorders with a vertical drag from the outer edge of the handle', async ({ page }) => {
     await openApp(page);
-    const labels = () =>
-      page
-        .getByRole('group', { name: / options$/ })
-        .evaluateAll((rows) => rows.slice(0, 2).map((row) => row.getAttribute('aria-label')));
-    expect(await labels()).toEqual(['Session options', 'Weekly options']);
+    expect(await firstMetrics(page)).toEqual(['Session options', 'Weekly options']);
 
     const box = (name: string) =>
       page
@@ -73,6 +119,6 @@ test.describe('on a touch screen', () => {
     await send('touchMove', to.bottom - 5);
     await send('touchEnd');
 
-    await expect.poll(labels).toEqual(['Weekly options', 'Session options']);
+    await expect.poll(() => firstMetrics(page)).toEqual(['Weekly options', 'Session options']);
   });
 });
