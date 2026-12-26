@@ -11,10 +11,11 @@ on:
         required: true
         type: choice
         options:
+          - macos-15-intel
           - macos-26-intel
           - macos-26
           - macos-15
-        default: macos-26-intel
+        default: macos-15-intel
 
 permissions:
   contents: read
@@ -22,7 +23,9 @@ permissions:
 jobs:
   macos:
     name: macOS checks
-    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    # macos-26-intel machines freeze mid-job: https://github.com/actions/runner-images/issues/15596
+    runs-on: ${{ inputs.runner || 'macos-15-intel' }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
@@ -32,9 +35,6 @@ jobs:
 
       - name: Check project contracts
         run: pnpm check:repo
-
-      - name: Check frontend
-        run: pnpm check:web
 
       - name: Check Rust
         run: pnpm check:rust
@@ -59,3 +59,16 @@ jobs:
           cargo test --locked --manifest-path src-tauri/Cargo.toml \
             providers::credential_store::tests::system_credential_store_round_trip_when_requested \
             -- --exact --nocapture
+
+      - name: Wait for macOS to write crash reports
+        if: failure()
+        run: sleep 15
+
+      - name: Upload crash reports
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-crash-reports
+          path: ~/Library/Logs/DiagnosticReports/
+          if-no-files-found: ignore
+          retention-days: 7

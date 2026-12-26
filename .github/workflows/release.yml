@@ -306,7 +306,8 @@ jobs:
     name: Build and smoke macOS Universal
     needs: validate
     environment: release-signing
-    runs-on: macos-26-intel
+    # macos-26-intel machines freeze mid-job: https://github.com/actions/runner-images/issues/15596
+    runs-on: macos-15-intel
     timeout-minutes: 60
     outputs:
       artifact_id: ${{ steps.macos-package.outputs.artifact-id }}
@@ -367,7 +368,8 @@ jobs:
               echo "::error::Missing required macOS signing value: $name"
               return 1
             fi
-            local delimiter="QUOTAMETRO_$(uuidgen)"
+            local delimiter
+            delimiter="QUOTAMETRO_$(uuidgen)"
             {
               printf '%s<<%s\n' "$name" "$delimiter"
               printf '%s\n' "$value"

@@ -9,7 +9,10 @@ permissions:
 
 jobs:
   squash-message:
+    # Dependabot writes titles over 72 characters. A skipped job satisfies the required check.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:

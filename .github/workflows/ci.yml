@@ -13,6 +13,7 @@ jobs:
   frontend:
     name: Frontend and project checks
     runs-on: ubuntu-22.04
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
 
@@ -53,6 +54,7 @@ jobs:
     name: ${{ matrix.os }}
     needs: frontend
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

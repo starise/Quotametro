@@ -1,5 +1,0 @@
-paths:
-  .github/workflows/release.yml:
-    ignore:
-      # A release script cannot be run before a real release, so its `local x=$(...)` stays.
-      - 'SC2155'
