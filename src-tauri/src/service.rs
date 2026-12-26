@@ -647,10 +647,13 @@ fn update_staleness_from_snapshot_age(state: &mut ProviderViewState) {
 #[cfg(test)]
 mod tests {
     use std::{
+        future::{poll_fn, Future},
+        pin::{pin, Pin},
         sync::{
             atomic::{AtomicUsize, Ordering},
             Arc, Condvar, Mutex,
         },
+        task::Poll,
         thread,
         time::{Duration, Instant},
     };
@@ -683,14 +686,6 @@ mod tests {
         assert!(PROVIDER_REFRESH_TIMEOUT >= Duration::from_secs(110));
     }
 
-    struct SlowProvider {
-        id: &'static str,
-        calls: Arc<AtomicUsize>,
-        active: Arc<AtomicUsize>,
-        maximum: Arc<AtomicUsize>,
-        delay: Duration,
-    }
-
     struct GatedProvider {
         id: &'static str,
         calls: Arc<AtomicUsize>,
@@ -716,25 +711,6 @@ mod tests {
 
     struct AccountSwitchProvider {
         identity: String,
-    }
-
-    impl UsageProvider for SlowProvider {
-        fn definition(&self) -> ProviderDefinition {
-            test_definition(self.id)
-        }
-
-        fn has_local_credentials(&self) -> bool {
-            true
-        }
-
-        fn refresh(&self) -> Result<ProviderSnapshot, ProviderError> {
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            let active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
-            self.maximum.fetch_max(active, Ordering::SeqCst);
-            thread::sleep(self.delay);
-            self.active.fetch_sub(1, Ordering::SeqCst);
-            Ok(empty_snapshot(self.id))
-        }
     }
 
     impl UsageProvider for GatedProvider {
@@ -852,6 +828,20 @@ mod tests {
         })
     }
 
+    fn open_gate(gate: &(Mutex<bool>, Condvar)) {
+        *gate.0.lock().unwrap() = true;
+        gate.1.notify_all();
+    }
+
+    /// Polls a refresh once, which registers its request before anything else can happen.
+    async fn register_refresh(mut refresh: Pin<&mut impl Future<Output = ProviderViewState>>) {
+        poll_fn(|context| {
+            assert!(refresh.as_mut().poll(context).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+    }
+
     fn wait_until(message: &str, predicate: impl Fn() -> bool) {
         let started = Instant::now();
         while !predicate() {
@@ -889,12 +879,10 @@ mod tests {
     fn cached_snapshot_staleness_is_based_on_snapshot_age() {
         let directory = tempdir().unwrap();
         let storage = Arc::new(Storage::open(&directory.path().join("quotametro.db")).unwrap());
-        let provider = Arc::new(SlowProvider {
+        let provider = Arc::new(SequenceProvider {
             id: "cached",
             calls: Arc::new(AtomicUsize::new(0)),
-            active: Arc::new(AtomicUsize::new(0)),
-            maximum: Arc::new(AtomicUsize::new(0)),
-            delay: Duration::ZERO,
+            failures_before_success: 0,
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
 
@@ -974,12 +962,10 @@ mod tests {
 
     #[test]
     fn snapshot_contract_rejects_wrong_provider_and_unknown_sources() {
-        let provider = SlowProvider {
+        let provider = SequenceProvider {
             id: "contract",
             calls: Arc::new(AtomicUsize::new(0)),
-            active: Arc::new(AtomicUsize::new(0)),
-            maximum: Arc::new(AtomicUsize::new(0)),
-            delay: Duration::ZERO,
+            failures_before_success: 0,
         };
         let registry = ProviderRegistry::from_definitions(vec![provider.definition()]).unwrap();
         let snapshot = provider.refresh().unwrap();
@@ -1068,15 +1054,16 @@ mod tests {
         let active = Arc::new(AtomicUsize::new(0));
         let maximum = Arc::new(AtomicUsize::new(0));
         let calls = Arc::new(AtomicUsize::new(0));
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
         let providers = ["claude", "antigravity"]
             .into_iter()
             .map(|id| {
-                Arc::new(SlowProvider {
+                Arc::new(GatedProvider {
                     id,
                     calls: calls.clone(),
                     active: active.clone(),
                     maximum: maximum.clone(),
-                    delay: Duration::from_millis(75),
+                    gate: gate.clone(),
                 }) as Arc<dyn UsageProvider>
             })
             .collect();
@@ -1088,13 +1075,21 @@ mod tests {
             None,
         ));
 
-        tauri::async_runtime::block_on(service.refresh_enabled_with_progress(
-            &["claude".into(), "antigravity".into()],
-            true,
-            |_| {},
-        ));
-
-        assert_eq!(maximum.load(Ordering::SeqCst), 2);
+        let refresh_service = service.clone();
+        let refresh = tauri::async_runtime::spawn(async move {
+            refresh_service
+                .refresh_enabled_with_progress(
+                    &["claude".into(), "antigravity".into()],
+                    true,
+                    |_| {},
+                )
+                .await
+        });
+        wait_until("both providers should refresh at the same time", || {
+            active.load(Ordering::SeqCst) == 2
+        });
+        open_gate(&gate);
+        tauri::async_runtime::block_on(refresh).unwrap();
         assert!(service.state().last_full_refresh_at.is_none());
 
         let completed = tauri::async_runtime::block_on(service.refresh_all_with_progress(
@@ -1134,14 +1129,9 @@ mod tests {
 
         let (timed_out, queued) = tauri::async_runtime::block_on(async {
             tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
-                // Polled once to start it, so that the second request is queued right away,
-                // before the short refresh timeout can matter.
-                let mut first = std::pin::pin!(service.refresh("slow", true));
-                std::future::poll_fn(|context| {
-                    assert!(std::future::Future::poll(first.as_mut(), context).is_pending());
-                    std::task::Poll::Ready(())
-                })
-                .await;
+                // The second request must be queued before the short refresh timeout can matter.
+                let mut first = pin!(service.refresh("slow", true));
+                register_refresh(first.as_mut()).await;
                 let queued = service.refresh("slow", true).await;
                 (first.await, queued)
             })
@@ -1198,9 +1188,7 @@ mod tests {
         assert_eq!(active.load(Ordering::SeqCst), 1);
         assert!(!refresh_runner_is_idle(&service, "slow"));
 
-        let (released, signal) = &*gate;
-        *released.lock().unwrap() = true;
-        signal.notify_all();
+        open_gate(&gate);
 
         wait_until("timed-out refresh worker should drain", || {
             active.load(Ordering::SeqCst) == 0 && refresh_runner_is_idle(&service, "slow")
@@ -1244,18 +1232,19 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let active = Arc::new(AtomicUsize::new(0));
         let maximum = Arc::new(AtomicUsize::new(0));
-        let provider = Arc::new(SlowProvider {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let provider = Arc::new(GatedProvider {
             id: "cancelled",
             calls: calls.clone(),
             active: active.clone(),
             maximum: maximum.clone(),
-            delay: Duration::from_millis(180),
+            gate: gate.clone(),
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
         let service = Arc::new(ProviderService::with_refresh_timeout(
             registry,
             storage,
-            Duration::from_secs(1),
+            PROVIDER_REFRESH_TIMEOUT,
             None,
         ));
 
@@ -1277,7 +1266,16 @@ mod tests {
             .get("cancelled")
             .is_some_and(|state| state.refreshing));
 
-        let retry = refresh_with_test_timeout(&service, "cancelled", true);
+        let retry = tauri::async_runtime::block_on(async {
+            tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
+                let mut retry = pin!(service.refresh("cancelled", true));
+                register_refresh(retry.as_mut()).await;
+                open_gate(&gate);
+                retry.await
+            })
+            .await
+            .expect("retry should not deadlock")
+        });
         assert!(!retry.refreshing);
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         assert_eq!(maximum.load(Ordering::SeqCst), 1);
@@ -1292,12 +1290,13 @@ mod tests {
         let calls = Arc::new(AtomicUsize::new(0));
         let active = Arc::new(AtomicUsize::new(0));
         let maximum = Arc::new(AtomicUsize::new(0));
-        let provider = Arc::new(SlowProvider {
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let provider = Arc::new(GatedProvider {
             id: "lifecycle",
             calls: calls.clone(),
             active: active.clone(),
             maximum: maximum.clone(),
-            delay: Duration::from_millis(80),
+            gate: gate.clone(),
         }) as Arc<dyn UsageProvider>;
         let registry = Arc::new(ProviderRegistry::new(vec![provider]).unwrap());
         let service = Arc::new(ProviderService::with_refresh_timeout(
@@ -1309,28 +1308,16 @@ mod tests {
 
         tauri::async_runtime::block_on(async {
             tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
-                let first_service = service.clone();
-                let first = tauri::async_runtime::spawn(async move {
-                    first_service.refresh("lifecycle", true).await
-                });
-                tokio::time::timeout(TEST_WAIT_TIMEOUT, async {
-                    while active.load(Ordering::SeqCst) == 0 {
-                        tokio::task::yield_now().await;
-                    }
-                })
-                .await
-                .expect("first refresh should start");
-                let second_service = service.clone();
-                let second = tauri::async_runtime::spawn(async move {
-                    second_service.refresh("lifecycle", true).await
-                });
-                let third_service = service.clone();
-                let third = tauri::async_runtime::spawn(async move {
-                    third_service.refresh("lifecycle", true).await
-                });
-                assert!(first.await.unwrap().error.is_none());
-                assert!(second.await.unwrap().error.is_none());
-                assert!(third.await.unwrap().error.is_none());
+                let mut first = pin!(service.refresh("lifecycle", true));
+                let mut second = pin!(service.refresh("lifecycle", true));
+                let mut third = pin!(service.refresh("lifecycle", true));
+                register_refresh(first.as_mut()).await;
+                register_refresh(second.as_mut()).await;
+                register_refresh(third.as_mut()).await;
+                open_gate(&gate);
+                assert!(first.await.error.is_none());
+                assert!(second.await.error.is_none());
+                assert!(third.await.error.is_none());
             })
             .await
             .expect("coalesced refreshes should not deadlock");
@@ -1417,26 +1404,27 @@ mod tests {
         let active = Arc::new(AtomicUsize::new(0));
         let maximum = Arc::new(AtomicUsize::new(0));
         let calls = Arc::new(AtomicUsize::new(0));
-        let providers = [
-            ("slow", Duration::from_millis(160)),
-            ("fast", Duration::ZERO),
-        ]
-        .into_iter()
-        .map(|(id, delay)| {
-            Arc::new(SlowProvider {
-                id,
+        let gate = Arc::new((Mutex::new(false), Condvar::new()));
+        let providers = vec![
+            Arc::new(GatedProvider {
+                id: "slow",
                 calls: calls.clone(),
                 active: active.clone(),
                 maximum: maximum.clone(),
-                delay,
-            }) as Arc<dyn UsageProvider>
-        })
-        .collect();
+                gate: gate.clone(),
+            }) as Arc<dyn UsageProvider>,
+            Arc::new(SequenceProvider {
+                id: "fast",
+                calls,
+                failures_before_success: 0,
+            }),
+        ];
         let registry = Arc::new(ProviderRegistry::new(providers).unwrap());
         let service = Arc::new(ProviderService::with_refresh_timeout(
             registry,
             storage.clone(),
-            Duration::from_millis(40),
+            // Both providers share it, so it must leave the fast one time to finish.
+            Duration::from_secs(2),
             None,
         ));
         let observations = Arc::new(Mutex::new(Vec::new()));
@@ -1474,6 +1462,7 @@ mod tests {
             Some("Provider refresh timed out.")
         );
         drop(observations);
+        open_gate(&gate);
 
         wait_until("timed-out progress worker should drain", || {
             active.load(Ordering::SeqCst) == 0 && refresh_runner_is_idle(&service, "slow")
