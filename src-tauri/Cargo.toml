@@ -1,6 +1,6 @@
 [package]
 name = "quotametro"
-version = "0.2.0"
+version = "0.3.0"
 description = "Cross-platform AI quota tracker"
 authors = ["Quotametro contributors"]
 edition = "2021"
