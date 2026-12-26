@@ -60,7 +60,9 @@ describe('release updater metadata', () => {
 
   it('keeps only user-facing pull requests in the update notes', () => {
     const body = [
-      '**Which file do I need?**',
+      '**Download**',
+      '',
+      '- macOS: [Universal DMG](https://github.com/starise/Quotametro/releases/download/v0.2.0/Quotametro_0.2.0_universal.dmg)',
       '',
       "## What's Changed",
       '* feat(tray): draw the gauge by @starise in https://github.com/starise/Quotametro/pull/27',
