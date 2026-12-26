@@ -151,7 +151,7 @@ expect(
   'The macOS smoke script must launch the renamed app bundle.',
 );
 
-// The upstream name may only appear where Quotametro credits or reproduces upstream material.
+// The upstream name may only appear where Quotametro reproduces upstream material.
 // Built from parts so this script does not match itself. Each line rule allows only lines that
 // contain its exact text.
 const LEGACY_NAME = ['Open', 'Quota'].join('');
@@ -159,11 +159,6 @@ const legacy = new RegExp(LEGACY_NAME, 'i');
 const LEGACY_ALLOWED = [
   // The MIT license keeps the upstream copyright line unchanged.
   { path: 'LICENSE' },
-  // The README credits the upstream project Quotametro was forked from.
-  {
-    path: 'README.md',
-    line: `href="https://github.com/deviffyy/${LEGACY_NAME}">${LEGACY_NAME}</a>`,
-  },
   // Cached pricing fixtures record supplement URLs from the upstream repository.
   {
     path: 'src-tauri/src/pricing/store.rs',
