@@ -1,3 +1,5 @@
+#[cfg(any(target_os = "linux", test))]
+mod appimage;
 mod child_process;
 mod commands;
 mod desktop_integration;

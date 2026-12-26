@@ -24,11 +24,7 @@ fn user_entry_path() -> Result<PathBuf, String> {
 fn current_launch_target() -> Result<PathBuf, String> {
     let executable =
         std::env::current_exe().map_err(|_| "Quotametro executable path could not be resolved.")?;
-    Ok(launch_target(
-        executable,
-        std::env::var_os("APPIMAGE").map(PathBuf::from),
-        std::env::var_os("APPDIR").map(PathBuf::from),
-    ))
+    Ok(crate::appimage::running_file().unwrap_or(executable))
 }
 
 fn set_enabled_at(
@@ -60,25 +56,6 @@ fn write_entry(path: &std::path::Path, entry: &str) -> Result<(), String> {
 #[cfg(target_os = "linux")]
 pub fn is_enabled() -> Result<bool, String> {
     Ok(user_entry_path()?.is_file())
-}
-
-// Child processes inherit `APPIMAGE`, so it names this app only if we run from inside `APPDIR`.
-fn launch_target(
-    executable: PathBuf,
-    appimage: Option<PathBuf>,
-    appdir: Option<PathBuf>,
-) -> PathBuf {
-    match (appimage, appdir) {
-        (Some(appimage), Some(appdir))
-            // Every path starts with an empty one.
-            if appdir.has_root()
-                // `current_exe` has symlinks resolved; `APPDIR` follows `TMPDIR` as written.
-                && executable.starts_with(fs::canonicalize(&appdir).unwrap_or(appdir.clone())) =>
-        {
-            appimage
-        }
-        _ => executable,
-    }
 }
 
 // Replaces only `Exec` lines that point into an AppImage's temporary directory, keeping user edits.
@@ -170,7 +147,7 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{autostart_path, desktop_entry, launch_target, repair_entry_at, set_enabled_at};
+    use super::{autostart_path, desktop_entry, repair_entry_at, set_enabled_at};
 
     #[test]
     fn honors_absolute_xdg_config_home_and_falls_back_to_home() {
@@ -197,10 +174,10 @@ mod tests {
 
     #[test]
     fn desktop_entry_launches_a_percent_path_through_the_shell() {
-        let entry = desktop_entry(Path::new("/opt/100%/$dir/quotametro"));
-        assert!(
-            entry.contains(r#"Exec=/bin/sh -c "exec \\"\\$0\\"" "/opt/100%%/\\$dir/quotametro""#)
-        );
+        let entry = desktop_entry(Path::new("/opt/My Apps/100%/$dir/quotametro"));
+        assert!(entry.contains(
+            r#"Exec=/bin/sh -c "exec \\"\\$0\\"" "/opt/My Apps/100%%/\\$dir/quotametro""#
+        ));
     }
 
     #[test]
@@ -212,33 +189,6 @@ mod tests {
         assert!(entry.contains("Exec=\"/opt/Quota Metro/quotametro\""));
         set_enabled_at(&path, Path::new("/unused"), false).unwrap();
         assert!(!path.exists());
-    }
-
-    #[test]
-    fn launches_the_appimage_file_only_when_running_from_its_mount() {
-        let appimage = PathBuf::from("/home/user/My Apps/100%/Quotametro.AppImage");
-        let target = |executable: &str, appdir: &str| {
-            launch_target(
-                PathBuf::from(executable),
-                Some(appimage.clone()),
-                Some(PathBuf::from(appdir)),
-            )
-        };
-
-        let mounted = target(
-            "/tmp/.mount_QuotamAbc123/usr/bin/quotametro",
-            "/tmp/.mount_QuotamAbc123",
-        );
-        assert!(desktop_entry(&mounted).contains(
-            r#"Exec=/bin/sh -c "exec \\"\\$0\\"" "/home/user/My Apps/100%%/Quotametro.AppImage""#
-        ));
-        // A Debian install started by another AppImage inherits that program's variables.
-        for appdir in ["/tmp/.mount_EditorXyz789", ""] {
-            assert_eq!(
-                target("/usr/bin/quotametro", appdir),
-                PathBuf::from("/usr/bin/quotametro")
-            );
-        }
     }
 
     #[test]
