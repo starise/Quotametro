@@ -102,14 +102,14 @@ fn progress(downloaded: u64, total: Option<u64>, phase: &'static str) -> UpdateP
 }
 
 fn supports_in_app_install() -> bool {
-    supports_in_app_install_for(
-        cfg!(target_os = "linux"),
-        std::env::var_os("APPIMAGE").is_some(),
-    )
-}
-
-fn supports_in_app_install_for(is_linux: bool, appimage_present: bool) -> bool {
-    !is_linux || appimage_present
+    #[cfg(target_os = "linux")]
+    {
+        crate::appimage::running_file().is_some()
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
 }
 
 // The updater exposes the HTTP status only in this message, and only for downloads.
@@ -298,9 +298,7 @@ pub fn open_update_page() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        classify_updater_error, progress, retryable_download_error, supports_in_app_install_for,
-    };
+    use super::{classify_updater_error, progress, retryable_download_error};
     use tauri_plugin_updater::Error as UpdaterError;
 
     #[test]
@@ -309,13 +307,6 @@ mod tests {
         assert_eq!(progress(125, Some(100), "downloading").percent, Some(100));
         assert_eq!(progress(25, None, "downloading").percent, None);
         assert_eq!(progress(25, Some(0), "downloading").percent, None);
-    }
-
-    #[test]
-    fn only_appimage_uses_in_app_installation_on_linux() {
-        assert!(supports_in_app_install_for(false, false));
-        assert!(supports_in_app_install_for(true, true));
-        assert!(!supports_in_app_install_for(true, false));
     }
 
     #[test]
