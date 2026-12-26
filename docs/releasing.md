@@ -85,4 +85,4 @@ package, there is no macOS manifest.
 
 **CI** and **macOS CI** run the code checks on pull requests and pushes to `main`; only
 **Release** builds packages. To run the macOS checks manually, start **macOS CI** and choose
-`macos-26-intel` for Intel, or `macos-26` or `macos-15` for Apple Silicon.
+`macos-15-intel` or `macos-26-intel` for Intel, or `macos-26` or `macos-15` for Apple Silicon.
