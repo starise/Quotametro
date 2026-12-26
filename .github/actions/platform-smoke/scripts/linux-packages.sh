@@ -45,6 +45,7 @@ fi
 # container without depending on FUSE being enabled on hosted runners.
 export APPIMAGE_EXTRACT_AND_RUN=1
 bash "${script_directory}/linux-x11.sh" "${appimage}" unavailable
+bash "${script_directory}/linux-autostart.sh" "${appimage}"
 unset APPIMAGE_EXTRACT_AND_RUN
 
 package_name="$(dpkg-deb --field "${deb}" Package)"
