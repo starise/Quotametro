@@ -19,7 +19,7 @@ declare global {
   }
 }
 
-export { expect };
+export { expect, type Page };
 export const test = base.extend({
   page: async ({ page }, use) => {
     const browserErrors: string[] = [];

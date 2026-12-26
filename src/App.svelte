@@ -921,7 +921,13 @@
                 <Icon name={floatingWindow ? 'pin-filled' : 'pin'} size={14} strokeWidth={1.9} />
               </button>
             {/if}
-            <details class="options-menu" bind:this={optionsMenuElement}>
+            <details
+              class="options-menu"
+              bind:this={optionsMenuElement}
+              ontoggle={(event) => {
+                if (!event.currentTarget.open) closeOptionsMenu();
+              }}
+            >
               <summary aria-label="Open options">
                 <span>Options</span><Icon name="chevron-down" size={11} strokeWidth={2.2} />
               </summary>
@@ -1607,16 +1613,14 @@
       transition: transform 160ms ease;
     }
 
-    .share-menu > summary .share-menu__direction .symbol-icon {
-      transition: transform 140ms ease;
-    }
-
     .options-menu[open] > summary .symbol-icon {
       transform: rotate(180deg);
     }
 
     .share-menu[open] > summary .share-menu__direction .symbol-icon {
       transform: translateX(-2px);
+      /* Only while opening: a closing transition would wait in the hidden menu and play on reopening. */
+      transition: transform 140ms ease;
     }
 
     .about-backdrop {
