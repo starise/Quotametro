@@ -387,9 +387,17 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: >-
-          pnpm tauri build --target universal-apple-darwin
-          --bundles app,dmg --config src-tauri/tauri.release.conf.json
+        run: |
+          target=(--target universal-apple-darwin --config src-tauri/tauri.release.conf.json)
+          pnpm tauri build "${target[@]}" --no-bundle
+          # Tauri gives up when macOS keeps the DMG volume busy: https://github.com/tauri-apps/tauri/issues/14686
+          for attempt in 1 2 3; do
+            rm -rf src-tauri/target/universal-apple-darwin/release/bundle
+            if pnpm tauri bundle "${target[@]}" --bundles app,dmg; then exit 0; fi
+            echo "::warning::macOS packaging attempt $attempt failed."
+            sleep 10
+          done
+          exit 1
 
       - name: Check out release smoke tooling
         uses: actions/checkout@v7
