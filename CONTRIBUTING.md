@@ -66,6 +66,8 @@ It runs three groups, which you can also run on their own while you work:
 - `pnpm check:web`: lint, type checks, unit tests, and the frontend build.
 - `pnpm check:rust`: format, Clippy, and Rust tests.
 
+Each passing step prints one line. The first failing step prints its output and stops the run.
+
 Run `pnpm test:e2e` when you change browser interactions such as keyboard navigation, focus, or
 drag and drop. `pnpm format` formats both the frontend and the Rust code.
 
